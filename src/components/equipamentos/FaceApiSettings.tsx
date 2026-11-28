@@ -17,6 +17,7 @@ import {
   atualizarEscoposClienteFaceApi,
   rotacionarClienteFaceApi,
   revogarClienteFaceApi,
+  sincronizarTodosFuncionariosComClienteFaceApi,
 } from "@/lib/face-api-client";
 import type { ClienteFaceApi } from "@/types";
 
@@ -37,6 +38,7 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
   const [cliente, setCliente] = useState<ClienteFaceApi | undefined>();
   const [testando, setTestando] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [sincronizandoFuncionarios, setSincronizandoFuncionarios] = useState(false);
   const [novaChave, setNovaChave] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => {
@@ -102,6 +104,23 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
       );
     } finally {
       setSalvando(false);
+    }
+  }
+  async function sincronizarFuncionarios() {
+    if (!projetoId) return;
+    setSincronizandoFuncionarios(true);
+    try {
+      salvarBase();
+      const total = await sincronizarTodosFuncionariosComClienteFaceApi(projetoId);
+      toast.success(`${total} funcionário(s) autorizado(s) no client facial.`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? `Não foi possível sincronizar funcionários: ${error.message}`
+          : "Não foi possível sincronizar os funcionários.",
+      );
+    } finally {
+      setSincronizandoFuncionarios(false);
     }
   }
   async function rotacionar() {
@@ -227,8 +246,15 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void atualizarEscopos()} disabled={salvando}>
+            <Button onClick={() => void atualizarEscopos()} disabled={salvando || sincronizandoFuncionarios}>
               Atualizar escopos
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void sincronizarFuncionarios()}
+              disabled={salvando || sincronizandoFuncionarios}
+            >
+              {sincronizandoFuncionarios ? "Sincronizando funcionários…" : "Sincronizar funcionários"}
             </Button>
             <Button variant="outline" onClick={() => void rotacionar()} disabled={salvando}>
               <KeyRound className="mr-2 size-4" />
