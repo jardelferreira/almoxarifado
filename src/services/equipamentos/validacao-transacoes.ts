@@ -67,15 +67,26 @@ function adicionarRequisito(
   requisitos: RequisitoValidacaoTransacao[],
   funcionario: Pick<Funcionario, "id" | "nome" | "pin_hash" | "pin_salt" | "pin_iteracoes">,
   papel: PapelValidacaoTransacao,
+  metodo: MetodoValidacaoDisponivel["id"],
 ) {
-  if (funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes) {
-    requisitos.push({ funcionario_id: funcionario.id, funcionario_nome: funcionario.nome, papel });
-  }
+  const possuiPin = Boolean(
+    funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes,
+  );
+
+  // Cada método possui sua própria condição de participação. O PIN não pode
+  // bloquear o facial: o funcionário pode ter facial cadastrada sem possuir PIN.
+  if (metodo === "PIN" && !possuiPin) return;
+  if (metodo === "DIGITAL") return;
+
+  requisitos.push({ funcionario_id: funcionario.id, funcionario_nome: funcionario.nome, papel });
 }
 
 /**
- * A validação é exigida somente quando o participante possui PIN, preservando
- * a compatibilidade com funcionários antigos que ainda não cadastraram um.
+ * Calcula os participantes de acordo com o método configurado:
+ * - PIN: somente funcionários com PIN cadastrado;
+ * - FACIAL: todos os funcionários envolvidos, pois a Face API confirma se
+ *   existe biometria autorizada e se a captura corresponde ao subject_id;
+ * - DIGITAL: reservado para a futura implementação do leitor local.
  */
 export async function obterRequisitosValidacaoTransacao(
   movimento: RascunhoMovimentacaoValidavel,
@@ -92,20 +103,22 @@ export async function obterRequisitosValidacaoTransacao(
   if (!configuracao.seguranca.exigir_validacao_transacoes_equipamentos) {
     return [];
   }
+  const metodo = configuracao.seguranca.metodo_validacao_transacoes_equipamentos;
+  if (metodo === "DIGITAL") return [];
   const db = getDB();
   const requisitos: RequisitoValidacaoTransacao[] = [];
 
   if (movimento.tipo_origem === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.origem_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "ORIGEM");
+      adicionarRequisito(requisitos, funcionario, "ORIGEM", metodo);
     }
   }
 
   if (movimento.tipo_destino === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.destino_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "DESTINO");
+      adicionarRequisito(requisitos, funcionario, "DESTINO", metodo);
     }
   }
 
