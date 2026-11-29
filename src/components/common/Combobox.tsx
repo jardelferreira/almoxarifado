@@ -65,7 +65,7 @@ export function Combobox({
           variant="outline"
           role="combobox"
           className={cn(
-            "h-11 w-full justify-between border-slate-300 bg-background px-3 text-base font-medium text-foreground shadow-sm transition-colors hover:border-primary/50 hover:bg-muted/20 focus-visible:ring-2 focus-visible:ring-primary/30 [&>span]:text-foreground [&>span]:data-[placeholder]:text-muted-foreground",
+            "h-11 w-full justify-between border-border bg-background px-3 text-base font-medium text-foreground shadow-sm transition-colors hover:border-primary/60 hover:bg-muted/20 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/20 [&>span]:text-foreground [&>span]:data-[placeholder]:text-muted-foreground",
             className,
           )}
           disabled={disabled}
@@ -89,7 +89,7 @@ export function Combobox({
               value={busca}
               onValueChange={setBusca}
             />
-            <CommandList className="max-h-[min(22rem,calc(100vh-10rem))]">
+            <CommandList className="max-h-[min(22rem,calc(100vh-10rem))] overscroll-contain [scrollbar-gutter:stable]">
               {opcoesFiltradas.length === 0 && <CommandEmpty>{vazio}</CommandEmpty>}
               <CommandGroup>
                 {allowClear && !busca.trim() && (
@@ -107,7 +107,9 @@ export function Combobox({
                 {opcoesFiltradas.map((o) => (
                   <CommandItem
                     key={o.value}
-                    value={`${o.label} ${o.hint ?? ""}`}
+                    // O valor de busca precisa ser único: labels iguais não podem
+                    // deixar mais de uma opção visualmente ativa no cmdk.
+                    value={`${o.label} ${o.hint ?? ""} ${o.value}`}
                     className="min-w-0 items-start py-2.5 text-base"
                     onSelect={() => {
                       onChange(o.value);
@@ -126,7 +128,7 @@ export function Combobox({
                       </span>
                       {o.hint && (
                         <span
-                          className="mt-0.5 block whitespace-normal break-words text-sm leading-5 text-slate-600 dark:text-slate-300"
+                          className="mt-0.5 block whitespace-normal break-words text-sm leading-5 text-muted-foreground"
                           title={o.hint}
                         >
                           {o.hint}
