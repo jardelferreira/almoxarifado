@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { env } from "cloudflare:workers";
 import type { PublicacaoPainelFuncionarios, RegistroPublicacaoFuncionario } from "@/types";
 import { autorizarProjetoNuvem } from "@/lib/projeto-auth-r2";
+import { notificarInscricoesPush } from "@/lib/push-notifications-server";
 
 const PREFIXO = "painel-funcionarios";
 
@@ -42,6 +43,8 @@ function validarPublicacao(publicacao: PublicacaoPainelFuncionarios): Publicacao
       (registro.protecao !== "PIN" && registro.protecao !== "CPF") ||
       typeof registro.iv !== "string" ||
       typeof registro.dados !== "string" ||
+      typeof registro.conteudo_hash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(registro.conteudo_hash) ||
       (registro.protecao === "PIN" &&
         (typeof registro.pin_hash !== "string" ||
           typeof registro.pin_salt !== "string" ||
@@ -67,6 +70,25 @@ export const publicarPainelFuncionariosNuvem = createServerFn({ method: "POST" }
       throw new Error("A publicação não pertence ao projeto informado.");
 
     const publicacaoId = crypto.randomUUID();
+    const anteriores = await Promise.all(
+      data.publicacao.funcionarios.map(async (registro) => {
+        const objeto = await env.ALMOXARIFADO_BUCKET.get(
+          chaveRegistro(data.projetoId, registro.cpf_hash),
+        );
+        if (!objeto) return [registro.cpf_hash, null] as const;
+        const anterior = (await objeto.json()) as Partial<RegistroPublicacaoFuncionario>;
+        // undefined identifica uma ficha antiga, publicada antes da assinatura
+        // de conteúdo existir. Ela vira linha de base sem gerar aviso coletivo.
+        return [registro.cpf_hash, anterior.conteudo_hash] as const;
+      }),
+    );
+    const hashAnterior = new Map(anteriores);
+    const cpfHashesAlterados = data.publicacao.funcionarios
+      .filter((registro) => {
+        const anterior = hashAnterior.get(registro.cpf_hash);
+        return anterior === null || (anterior !== undefined && anterior !== registro.conteudo_hash);
+      })
+      .map((registro) => registro.cpf_hash);
 
     await Promise.all(
       data.publicacao.funcionarios.map((registro) => {
@@ -100,11 +122,35 @@ export const publicarPainelFuncionariosNuvem = createServerFn({ method: "POST" }
       }),
     );
 
-    return {
-      publicadoEm: data.publicacao.atualizado_em,
-      funcionariosPublicados: data.publicacao.funcionarios.length,
-      publicacaoId,
-    };
+    // A publicação continua válida mesmo sem VAPID configurado. Quando o envio
+    // estiver habilitado, cada funcionário com inscrição ativa recebe apenas um
+    // aviso genérico para abrir sua ficha, sem dados pessoais no payload.
+    try {
+      const push = await notificarInscricoesPush(
+        data.projetoId,
+        {
+          titulo: "Ficha atualizada",
+          corpo: "Há uma nova atualização disponível na sua ficha do almoxarifado.",
+          url: `/consulta-funcionario?projeto=${encodeURIComponent(data.projetoId)}`,
+          tag: `ficha-${data.projetoId}`,
+        },
+        cpfHashesAlterados,
+      );
+      return {
+        publicadoEm: data.publicacao.atualizado_em,
+        funcionariosPublicados: data.publicacao.funcionarios.length,
+        publicacaoId,
+        push,
+      };
+    } catch (error) {
+      console.warn("A publicação da ficha foi concluída, mas o envio push falhou.", error);
+      return {
+        publicadoEm: data.publicacao.atualizado_em,
+        funcionariosPublicados: data.publicacao.funcionarios.length,
+        publicacaoId,
+        push: { configurado: false, selecionadas: 0, enviadas: 0, falhas: 1, removidas: 0 },
+      };
+    }
   });
 
 export const consultarDesafioPainelFuncionario = createServerFn({ method: "POST" })
