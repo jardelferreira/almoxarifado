@@ -6,6 +6,7 @@ import type {
   ConfiguracaoInventario,
   ConfiguracaoModulos,
   ConfiguracaoSeguranca,
+  ConfiguracaoFaceApi,
 } from "@/types";
 import { criarConfiguracaoPadrao } from "@/types/configuracao";
 
@@ -35,6 +36,16 @@ const mesclarConfiguracao = (
     ...padrao.seguranca,
     ...(existente.seguranca ?? {}),
   } as ConfiguracaoSeguranca,
+  face_api: {
+    ...padrao.face_api,
+    ...(existente.face_api ?? {}),
+    clientes: Array.isArray(existente.face_api?.clientes)
+      ? existente.face_api.clientes
+      : padrao.face_api.clientes,
+    subject_ids_autorizados: Array.isArray(existente.face_api?.subject_ids_autorizados)
+      ? existente.face_api.subject_ids_autorizados
+      : padrao.face_api.subject_ids_autorizados,
+  } as ConfiguracaoFaceApi,
 });
 
 export const configuracoesRepo = {

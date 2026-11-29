@@ -112,12 +112,9 @@ export function PainelApropriacoesPage() {
   const [dialogConfirmacao, setDialogConfirmacao] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [buscaEquipamento, setBuscaEquipamento] = useState("");
-  const [buscaFicha, setBuscaFicha] = useState("");
   const [modo, setModo] = useState<ModoPainel>("ATENDIMENTO");
   const [dialogValidacao, setDialogValidacao] = useState(false);
-  const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(
-    null,
-  );
+  const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(null);
   const [requisitosValidacao, setRequisitosValidacao] = useState<RequisitoValidacaoTransacao[]>([]);
 
   const dados = useLiveQuery(async () => {
@@ -210,10 +207,6 @@ export function PainelApropriacoesPage() {
     () => dados?.equipes.find((item) => item.id === funcionario?.equipe_raiz_id),
     [dados, funcionario],
   );
-  const empresaFuncionario = useMemo(
-    () => dados?.empresas.find((item) => item.id === funcionario?.empresa_id),
-    [dados, funcionario],
-  );
   const estoqueSelecionado = dados?.disponiveis.find((item) => item.estoque.id === estoqueId);
   const itemDevolucao = dados?.itens.find((item) => item.estoque.id === estoqueId);
   const consultasFiltradas = useMemo(() => {
@@ -241,29 +234,6 @@ export function PainelApropriacoesPage() {
       return termos.every((termo) => texto.includes(termo));
     });
   }, [dados, buscaEquipamento]);
-
-  const itensFiltrados = useMemo(() => {
-    if (!dados || !buscaFicha.trim()) return dados?.itens ?? [];
-    const termos = normalizarBusca(buscaFicha).split(" ").filter(Boolean);
-    return dados.itens.filter((item) => {
-      const origem = origemEquipamento(item.estoque, dados.equipes, dados.empresas);
-      const texto = normalizarBusca(
-        [
-          item.equipamento.nome,
-          item.equipamento.marca,
-          item.equipamento.modelo,
-          item.identificacao,
-          item.estoque.patrimonio,
-          item.estoque.serial,
-          origem.equipe,
-          origem.empresa,
-        ]
-          .filter(Boolean)
-          .join(" "),
-      );
-      return termos.every((termo) => texto.includes(termo));
-    });
-  }, [dados, buscaFicha]);
 
   const abrirApropriacao = () => {
     setAcao("APROPRIAR");
@@ -618,19 +588,20 @@ export function PainelApropriacoesPage() {
     return <p className="text-sm text-muted-foreground">Carregando painel de apropriações…</p>;
 
   return (
-    <div className="space-y-4 text-[15px] lg:text-base">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <ClipboardSignature className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <span className="shrink-0 text-xs font-bold uppercase tracking-[0.14em] text-foreground sm:text-sm">
+    <div className="space-y-6 text-[15px] lg:text-base">
+      <header className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] text-muted-foreground lg:text-base">
+            <ClipboardSignature className="size-4 text-primary" aria-hidden="true" />
             Painéis · Atendimento
-          </span>
-          <span className="text-border" aria-hidden="true">
-            /
-          </span>
-          <h1 className="truncate font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+          </div>
+          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight lg:text-4xl">
             Painel de apropriações
           </h1>
+          <p className="mt-2 max-w-3xl text-base text-muted-foreground lg:text-lg">
+            Atenda o funcionário, confira os equipamentos em seu nome e registre apropriações ou
+            devoluções.
+          </p>
         </div>
         <Badge variant="outline" className="w-fit shrink-0">
           Atendimento operacional
@@ -658,72 +629,56 @@ export function PainelApropriacoesPage() {
 
       {modo === "ATENDIMENTO" && (
         <Card className="border-l-4 border-l-primary shadow-sm">
-          <CardHeader className="border-b bg-muted/20 pb-3">
+          <CardHeader className="border-b bg-muted/20 pb-4">
             <div className="flex items-center gap-2">
               <UserRound className="size-4 text-primary" aria-hidden="true" />
-              <h2 className="text-base font-semibold text-foreground lg:text-lg">
-                Funcionário atendido
-              </h2>
+              <div>
+                <h2 className="text-base font-semibold lg:text-lg">Funcionário atendido</h2>
+                <p className="text-sm text-muted-foreground lg:text-base">
+                  Selecione uma pessoa para consultar ou atualizar a ficha.
+                </p>
+              </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 p-3 sm:p-4">
-            <div>
-              <Combobox
-                className="h-14 border-2 border-primary/65 bg-background text-base font-semibold text-foreground shadow-md ring-2 ring-primary/10 hover:border-primary focus-visible:ring-4 focus-visible:ring-primary/25"
-                opcoes={dados.funcionarios.map((item) => ({
-                  value: item.id,
-                  label: item.nome,
-                  hint: [
-                    item.matricula && `Matrícula: ${item.matricula}`,
-                    item.cpf && `CPF: ${formatarCpf(item.cpf)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" · "),
-                }))}
-                value={funcionarioId}
-                onChange={setFuncionarioId}
-                placeholder="Pesquisar funcionário…"
-                vazio="Nenhum funcionário ativo encontrado."
-              />
-            </div>
+          <CardContent className="space-y-4 p-4">
+            <Combobox
+              opcoes={dados.funcionarios.map((item) => ({
+                value: item.id,
+                label: item.nome,
+                hint: [
+                  item.matricula && `Matrícula: ${item.matricula}`,
+                  item.cpf && `CPF: ${formatarCpf(item.cpf)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              }))}
+              value={funcionarioId}
+              onChange={setFuncionarioId}
+              placeholder="Pesquisar funcionário…"
+              vazio="Nenhum funcionário ativo encontrado."
+            />
             {funcionario && (
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border bg-muted/20 p-3 sm:grid-cols-5">
+              <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    Nome
-                  </p>
-                  <p className="text-base font-semibold text-foreground">{funcionario.nome}</p>
+                  <p className="text-sm text-muted-foreground">Nome</p>
+                  <p className="text-base font-semibold lg:text-lg">{funcionario.nome}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    CPF
-                  </p>
-                  <p className="text-base font-medium text-foreground">
+                  <p className="text-sm text-muted-foreground">CPF</p>
+                  <p className="text-base font-medium lg:text-lg">
                     {formatarCpf(funcionario.cpf) || "Não informado"}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    Matrícula / função
-                  </p>
-                  <p className="text-base font-medium text-foreground">
+                  <p className="text-sm text-muted-foreground">Matrícula / função</p>
+                  <p className="text-base font-medium lg:text-lg">
                     {[funcionario.matricula, funcionario.funcao].filter(Boolean).join(" · ") ||
                       "Não informado"}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    Empresa
-                  </p>
-                  <p className="text-base font-medium text-foreground">
-                    {empresaFuncionario?.nome ?? "Não informada"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-foreground">
-                    Equipe
-                  </p>
-                  <p className="text-base font-medium text-foreground">
+                  <p className="text-sm text-muted-foreground">Equipe</p>
+                  <p className="text-base font-medium lg:text-lg">
                     {equipe?.nome ?? "Sem equipe definida"}
                   </p>
                 </div>
@@ -735,17 +690,21 @@ export function PainelApropriacoesPage() {
 
       {modo === "CONSULTA" && (
         <Card className="border-l-4 border-l-amber-500 shadow-sm">
-          <CardHeader className="border-b bg-muted/20 pb-3">
+          <CardHeader className="border-b bg-muted/20 pb-4">
             <div className="flex items-center gap-2">
               <Search className="size-4 text-primary" aria-hidden="true" />
               <div>
                 <h2 className="text-base font-semibold lg:text-lg">
                   Consultar posse de equipamento
                 </h2>
+                <p className="text-sm text-muted-foreground lg:text-base">
+                  Pesquise por nome, marca, modelo, patrimônio, identificação, serial ou
+                  funcionário.
+                </p>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3 p-3 sm:p-4">
+          <CardContent className="space-y-4 p-4">
             <div className="relative">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -754,7 +713,7 @@ export function PainelApropriacoesPage() {
               <Input
                 value={buscaEquipamento}
                 onChange={(event) => setBuscaEquipamento(event.target.value)}
-                className="h-12 border-2 border-amber-500/65 bg-background pl-9 text-base text-foreground shadow-md ring-2 ring-amber-500/10 placeholder:text-foreground focus-visible:ring-4 focus-visible:ring-amber-500/20 lg:text-lg"
+                className="h-11 pl-9 text-base lg:h-12 lg:text-lg"
                 placeholder="Ex.: furadeira, patrimônio, serial ou nome do funcionário"
                 aria-label="Pesquisar equipamentos e responsáveis"
               />
@@ -923,39 +882,14 @@ export function PainelApropriacoesPage() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3 p-0">
-                {dados.itens.length > 0 && (
-                  <div className="border-b bg-muted/10 p-4">
-                    <div className="relative">
-                      <Search
-                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <Input
-                        value={buscaFicha}
-                        onChange={(event) => setBuscaFicha(event.target.value)}
-                        className="h-11 pl-9 text-base"
-                        placeholder="Filtrar por equipamento, marca, modelo ou identificação"
-                        aria-label="Filtrar ficha de equipamentos"
-                      />
-                    </div>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      Exibindo {itensFiltrados.length} de {dados.itens.length} equipamento(s)
-                      {buscaFicha.trim() ? " conforme o filtro atual" : " vinculados"}.
-                    </p>
-                  </div>
-                )}
+              <CardContent className="p-0">
                 {dados.itens.length === 0 ? (
                   <div className="p-8 text-center text-sm text-muted-foreground">
                     Nenhum equipamento apropriado para este funcionário.
                   </div>
-                ) : itensFiltrados.length === 0 ? (
-                  <div className="p-8 text-center text-sm text-muted-foreground">
-                    Nenhum equipamento corresponde ao filtro informado.
-                  </div>
                 ) : (
-                  <div className="md:overflow-x-auto">
-                    <table className="hidden w-full min-w-[720px] text-base md:table">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-base">
                       <thead className="bg-muted/30 text-left text-sm uppercase tracking-wide text-muted-foreground">
                         <tr>
                           <th className="px-4 py-3">Equipamento</th>
@@ -966,7 +900,7 @@ export function PainelApropriacoesPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {itensFiltrados.map((item) => (
+                        {dados.itens.map((item) => (
                           <tr key={item.estoque.id} className="hover:bg-muted/20">
                             <td className="px-4 py-3">
                               <p className="font-semibold">{item.equipamento.nome}</p>
@@ -1069,112 +1003,6 @@ export function PainelApropriacoesPage() {
                         ))}
                       </tbody>
                     </table>
-                    <div className="space-y-3 p-3 md:hidden">
-                      {itensFiltrados.map((item) => {
-                        const origem = origemEquipamento(
-                          item.estoque,
-                          dados.equipes,
-                          dados.empresas,
-                        );
-                        return (
-                          <article
-                            key={item.estoque.id}
-                            className="rounded-xl border bg-card p-4 shadow-sm"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <h3 className="break-words text-base font-semibold">
-                                  {item.equipamento.nome}
-                                </h3>
-                                <p className="mt-1 break-words text-sm text-muted-foreground">
-                                  {referenciasEquipamento(item)}
-                                </p>
-                              </div>
-                              <Badge className="shrink-0">Qtd. {num(item.quantidade)}</Badge>
-                            </div>
-                            <dl className="mt-4 grid gap-3 text-sm">
-                              <div>
-                                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Identificação
-                                </dt>
-                                <dd className="mt-1 break-words font-medium">
-                                  {referenciasFisicas(item.estoque, item.identificacao)}
-                                </dd>
-                              </div>
-                              <div>
-                                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Origem do equipamento
-                                </dt>
-                                <dd className="mt-1 break-words">
-                                  <span className="font-medium">{origem.equipe}</span>
-                                  <span className="text-muted-foreground"> · {origem.empresa}</span>
-                                </dd>
-                              </div>
-                            </dl>
-                            <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                              <Button
-                                type="button"
-                                variant="outline"
-                                className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => abrirDevolucao(item)}
-                              >
-                                <UserRoundMinus className="mr-1.5 size-4" />
-                                Desapropriar
-                              </Button>
-                              <DropdownMenu
-                                open={menuOpcoesAberto === item.estoque.id}
-                                onOpenChange={(open) =>
-                                  setMenuOpcoesAberto(open ? item.estoque.id : null)
-                                }
-                              >
-                                <DropdownMenuTrigger asChild>
-                                  <Button type="button" variant="outline" className="w-full gap-1">
-                                    Mais ações
-                                    <ChevronDown className="size-4" aria-hidden="true" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end" className="w-64">
-                                  <DropdownMenuItem
-                                    onSelect={() => abrirAcaoAdicional(item, "TRANSFERIR")}
-                                  >
-                                    <ArrowRightLeft className="size-4" />
-                                    Transferir para funcionário
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onSelect={() =>
-                                      abrirAcaoAdicional(item, "SINALIZAR_MANUTENCAO")
-                                    }
-                                  >
-                                    <Wrench className="size-4" />
-                                    Sinalizar para manutenção
-                                  </DropdownMenuItem>
-                                  <DropdownMenuSeparator />
-                                  {item.estoque.vinculo === "PROPRIO" ? (
-                                    <DropdownMenuItem
-                                      className="text-destructive focus:text-destructive"
-                                      onSelect={() => abrirAcaoAdicional(item, "BAIXA")}
-                                    >
-                                      <Ban className="size-4" />
-                                      Baixa definitiva
-                                    </DropdownMenuItem>
-                                  ) : (
-                                    <DropdownMenuItem
-                                      className="text-rose-700 focus:text-rose-700"
-                                      onSelect={() =>
-                                        abrirAcaoAdicional(item, "DEVOLVER_FORNECEDOR")
-                                      }
-                                    >
-                                      <PackageX className="size-4" />
-                                      Devolver ao fornecedor
-                                    </DropdownMenuItem>
-                                  )}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
               </CardContent>
@@ -1215,7 +1043,7 @@ export function PainelApropriacoesPage() {
       />
 
       <Dialog open={dialogAcao} onOpenChange={(open) => !salvando && setDialogAcao(open)}>
-        <DialogContent className="max-h-[90vh] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
+        <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
           <DialogHeader>
             <DialogTitle>{descricaoAcao(acao)}</DialogTitle>
           </DialogHeader>
@@ -1233,8 +1061,8 @@ export function PainelApropriacoesPage() {
                       <Label className="text-base font-bold text-foreground">
                         Equipamento disponível
                       </Label>
-                      <p className="mt-0.5 text-sm font-medium text-foreground">
-                        Nome, marca, modelo, origem e identificação física aparecem em cada opção.
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        Pesquise por nome, marca, modelo ou identificador físico.
                       </p>
                     </div>
                     <Badge className="shrink-0 bg-primary text-primary-foreground">
@@ -1242,11 +1070,17 @@ export function PainelApropriacoesPage() {
                     </Badge>
                   </div>
                   <Combobox
-                    className="h-12 border-2 border-primary/60 bg-background text-base font-semibold text-foreground shadow-md ring-2 ring-primary/10 hover:border-primary focus-visible:ring-4 focus-visible:ring-primary/25"
+                    className="h-12 border-primary/40 bg-background text-base font-semibold text-foreground shadow-sm data-[placeholder]:text-muted-foreground"
                     opcoes={dados.disponiveis.map((item) => ({
                       value: item.estoque.id,
-                      label: item.equipamento.nome,
-                      hint: resumoComboboxEquipamento(item, dados.equipes, dados.empresas),
+                      label: `${item.equipamento.nome} · ${origemEquipamento(item.estoque, dados.equipes, dados.empresas).equipe} · disponível: ${item.disponivel}`,
+                      hint: [
+                        referenciasEquipamento(item),
+                        origemEquipamento(item.estoque, dados.equipes, dados.empresas).texto,
+                        referenciasFisicas(item.estoque, item.identificacao),
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
                     }))}
                     value={estoqueId}
                     onChange={setEstoqueId}
@@ -1258,9 +1092,8 @@ export function PainelApropriacoesPage() {
                       <p className="font-semibold text-foreground">
                         {estoqueSelecionado.equipamento.nome}
                       </p>
-                      <p className="mt-1 text-sm font-medium text-foreground">
-                        Marca: {estoqueSelecionado.equipamento.marca || "Não informada"} · Modelo:{" "}
-                        {estoqueSelecionado.equipamento.modelo || "Não informado"}
+                      <p className="mt-1 text-muted-foreground">
+                        {referenciasEquipamento(estoqueSelecionado)}
                       </p>
                       <p className="mt-1 text-sm font-medium text-foreground">
                         {
@@ -1271,7 +1104,7 @@ export function PainelApropriacoesPage() {
                           ).texto
                         }
                       </p>
-                      <p className="mt-1 text-xs font-medium text-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground">
                         {referenciasFisicas(
                           estoqueSelecionado.estoque,
                           estoqueSelecionado.identificacao,
@@ -1495,23 +1328,6 @@ function referenciasFisicas(estoque: EstoqueEquipamento, identificacao: string):
       .filter(Boolean)
       .join(" · ") || "Sem identificadores físicos"
   );
-}
-
-function resumoComboboxEquipamento(
-  item: Pick<ItemPainel, "equipamento" | "estoque" | "identificacao"> & { disponivel: number },
-  equipes: Equipe[],
-  empresas: Empresa[],
-): string {
-  const origem = origemEquipamento(item.estoque, equipes, empresas);
-  return [
-    `Marca: ${item.equipamento.marca || "Não informada"}`,
-    `Modelo: ${item.equipamento.modelo || "Não informado"}`,
-    `Equipe proprietária: ${origem.equipe}`,
-    `Proprietário: ${origem.empresa}`,
-    `Vínculo: ${item.estoque.vinculo}`,
-    `Disponível: ${item.disponivel}`,
-    referenciasFisicas(item.estoque, item.identificacao),
-  ].join(" · ");
 }
 
 function origemEquipamento(

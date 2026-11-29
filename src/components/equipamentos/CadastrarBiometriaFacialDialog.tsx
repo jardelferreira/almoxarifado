@@ -20,16 +20,13 @@ type FuncionarioFacial = { id: string; nome: string };
 
 export function CadastrarBiometriaFacialDialog({
   funcionario,
-  projetoId,
   open,
   onOpenChange,
-  onConcluido,
 }: {
-  funcionario: FuncionarioFacial | null;
   projetoId: string;
+  funcionario: FuncionarioFacial | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onConcluido?: () => void;
 }) {
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [enviando, setEnviando] = useState(false);
@@ -87,7 +84,7 @@ export function CadastrarBiometriaFacialDialog({
     const aprovados: File[] = [];
     for (const arquivo of candidatos) {
       try {
-        await verificarCapturaFacial(arquivo, projetoId);
+        await verificarCapturaFacial(projetoId, arquivo);
         aprovados.push(arquivo);
       } catch (error) {
         toast.error(
@@ -117,7 +114,12 @@ export function CadastrarBiometriaFacialDialog({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
+        video: {
+          facingMode: { ideal: "user" },
+          aspectRatio: { ideal: 3 / 4 },
+          width: { ideal: 960, max: 1920 },
+          height: { ideal: 1280, max: 1920 },
+        },
       });
       streamRef.current = stream;
       setCameraAberta(true);
@@ -163,7 +165,6 @@ export function CadastrarBiometriaFacialDialog({
       toast.success(
         `Biometria facial de ${funcionario.nome} cadastrada (${resultado.enrolledImages} imagens).`,
       );
-      onConcluido?.();
       fechar();
     } catch (error) {
       toast.error(
@@ -192,7 +193,7 @@ export function CadastrarBiometriaFacialDialog({
 
         <div className="space-y-5 px-6 py-5">
           <div className="rounded-lg border border-sky-300/70 bg-sky-50 px-4 py-3 text-sm leading-5 text-sky-950 dark:bg-sky-950/20 dark:text-sky-100">
-            <p className="flex items-center gap-2 font-semibold">
+              <p className="flex items-center gap-2 font-semibold">
               <Server className="size-4" /> Cadastro pela API facial configurada
             </p>
             <p className="mt-1">
@@ -215,7 +216,7 @@ export function CadastrarBiometriaFacialDialog({
                     autoPlay
                     playsInline
                     muted
-                    className="aspect-video w-full rounded-md object-cover"
+                    className="mx-auto aspect-[3/4] h-[min(58vh,32rem)] w-full max-w-[24rem] rounded-md bg-black object-cover"
                   />
                   <div className="flex gap-2">
                     <Button

@@ -26,7 +26,6 @@ export type RequisitoValidacaoTransacao = {
   funcionario_id: string;
   funcionario_nome: string;
   papel: PapelValidacaoTransacao;
-  possui_validacao: boolean;
 };
 
 export async function obterMetodoValidacaoTransacao(
@@ -66,32 +65,17 @@ export function listarMetodosValidacaoTransacao(): MetodoValidacaoDisponivel[] {
 
 function adicionarRequisito(
   requisitos: RequisitoValidacaoTransacao[],
-  funcionario: Pick<
-    Funcionario,
-    | "id"
-    | "nome"
-    | "pin_hash"
-    | "pin_salt"
-    | "pin_iteracoes"
-    | "biometria_facial_cadastrada"
-  >,
+  funcionario: Pick<Funcionario, "id" | "nome" | "pin_hash" | "pin_salt" | "pin_iteracoes">,
   papel: PapelValidacaoTransacao,
-  metodo: MetodoValidacaoDisponivel["id"],
 ) {
-  if (metodo === "DIGITAL") return;
-  const possuiPin = Boolean(funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes);
-  requisitos.push({
-    funcionario_id: funcionario.id,
-    funcionario_nome: funcionario.nome,
-    papel,
-    possui_validacao:
-      metodo === "PIN" ? possuiPin : Boolean(funcionario.biometria_facial_cadastrada),
-  });
+  if (funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes) {
+    requisitos.push({ funcionario_id: funcionario.id, funcionario_nome: funcionario.nome, papel });
+  }
 }
 
 /**
- * A validação é exigida para todo participante quando a regra está ativa. Se
- * a credencial estiver ausente, a tela operacional deve oferecer seu cadastro.
+ * A validação é exigida somente quando o participante possui PIN, preservando
+ * a compatibilidade com funcionários antigos que ainda não cadastraram um.
  */
 export async function obterRequisitosValidacaoTransacao(
   movimento: RascunhoMovimentacaoValidavel,
@@ -101,28 +85,30 @@ export async function obterRequisitosValidacaoTransacao(
   // não haver PIN a solicitar, não devemos consultar a configuração de
   // validação nesse caminho; isso mantém operações legadas funcionando mesmo
   // enquanto um IndexedDB antigo termina sua migração.
-  if (movimento.tipo_origem !== "FUNCIONARIO" && movimento.tipo_destino !== "FUNCIONARIO") {
+  if (
+    movimento.tipo_origem !== "FUNCIONARIO" &&
+    movimento.tipo_destino !== "FUNCIONARIO"
+  ) {
     return [];
   }
   const configuracao = await configuracoesRepo.obter(movimento.projeto_id);
   if (!configuracao.seguranca.exigir_validacao_transacoes_equipamentos) {
     return [];
   }
-  const metodo = configuracao.seguranca.metodo_validacao_transacoes_equipamentos;
   const db = getDB();
   const requisitos: RequisitoValidacaoTransacao[] = [];
 
   if (movimento.tipo_origem === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.origem_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "ORIGEM", metodo);
+      adicionarRequisito(requisitos, funcionario, "ORIGEM");
     }
   }
 
   if (movimento.tipo_destino === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.destino_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "DESTINO", metodo);
+      adicionarRequisito(requisitos, funcionario, "DESTINO");
     }
   }
 
@@ -154,7 +140,7 @@ export async function validarTransacaoPorPin(
       !funcionario?.pin_hash ||
       !funcionario.pin_salt ||
       !funcionario.pin_iteracoes ||
-      !(await verificarPin(entrada.metodo === "PIN" ? entrada.pin : "", {
+      !(await verificarPin(entrada.pin, {
         pin_hash: funcionario.pin_hash,
         pin_salt: funcionario.pin_salt,
         pin_iteracoes: funcionario.pin_iteracoes,
@@ -186,9 +172,6 @@ export async function validarTransacaoPorFacial(
   const requisitos = await obterRequisitosValidacaoTransacao(movimento);
   if (requisitos.length === 0) return [];
 
-  const configuracao = await configuracoesRepo.obter(movimento.projeto_id);
-  const limiar = Math.min(1, Math.max(0, configuracao.seguranca.limiar_reconhecimento_facial));
-
   return requisitos.map((requisito) => {
     const entrada = entradas.find(
       (item) =>
@@ -204,11 +187,7 @@ export async function validarTransacaoPorFacial(
       verificacao.httpStatus >= 300 ||
       !verificacao.captureValid ||
       !verificacao.verificationReceived ||
-      !verificacao.revisaoOperador ||
-      !verificacao.limiarAtendido ||
-      verificacao.limiar !== limiar ||
-      verificacao.escore == null ||
-      verificacao.escore < limiar
+      !verificacao.revisaoOperador
     ) {
       throw new Error(`Revise e confirme a verificação facial de ${requisito.funcionario_nome}.`);
     }

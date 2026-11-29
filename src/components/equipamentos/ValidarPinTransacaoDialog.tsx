@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CadastrarPinValidacaoDialog } from "./CadastrarPinValidacaoDialog";
 import type {
   RascunhoMovimentacaoValidavel,
   RequisitoValidacaoTransacao,
@@ -39,16 +38,9 @@ export function ValidarPinTransacaoDialog({
 }: Props) {
   const [pins, setPins] = useState<Record<string, string>>({});
   const [validando, setValidando] = useState(false);
-  const [cadastro, setCadastro] = useState<{ id: string; nome: string } | null>(null);
-  const [cadastrados, setCadastrados] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (open) {
-      setPins({});
-      setCadastrados(new Set());
-      const faltante = requisitos.find((requisito) => !requisito.possui_validacao);
-      setCadastro(faltante ? { id: faltante.funcionario_id, nome: faltante.funcionario_nome } : null);
-    }
+    if (open) setPins({});
   }, [open, requisitos]);
 
   async function confirmar() {
@@ -60,7 +52,7 @@ export function ValidarPinTransacaoDialog({
       pin: pins[`${requisito.funcionario_id}:${requisito.papel}`] ?? "",
     }));
 
-    if (entradas.some((entrada) => entrada.metodo !== "PIN" || !/^\d{4,8}$/.test(entrada.pin))) {
+    if (entradas.some((entrada) => !/^\d{4,8}$/.test(entrada.pin))) {
       toast.error("Informe todos os PINs com 4 a 8 números.");
       return;
     }
@@ -86,12 +78,11 @@ export function ValidarPinTransacaoDialog({
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <p className="text-muted-foreground">
-            Cada funcionário envolvido precisa confirmar a operação com seu PIN. O PIN nunca é
-            armazenado no histórico.
+            Esta operação envolve funcionário(s) com PIN cadastrado. A confirmação será registrada
+            no histórico sem armazenar o PIN.
           </p>
           {requisitos.map((requisito) => {
             const chave = `${requisito.funcionario_id}:${requisito.papel}`;
-            const possuiPin = requisito.possui_validacao || cadastrados.has(requisito.funcionario_id);
             return (
               <div key={chave} className="space-y-2 rounded-lg border bg-muted/20 p-3">
                 <Label htmlFor={`pin-transacao-${chave}`} className="flex items-center gap-2">
@@ -101,30 +92,21 @@ export function ValidarPinTransacaoDialog({
                     ({requisito.papel === "ORIGEM" ? "origem" : "destino"})
                   </span>
                 </Label>
-                {possuiPin ? (
-                  <Input
-                    id={`pin-transacao-${chave}`}
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={8}
-                    autoComplete="off"
-                    value={pins[chave] ?? ""}
-                    onChange={(event) =>
-                      setPins((atual) => ({
-                        ...atual,
-                        [chave]: event.target.value.replace(/\D/g, ""),
-                      }))
-                    }
-                    placeholder="Informe o PIN"
-                  />
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-                    <span>Este funcionário ainda não possui PIN cadastrado.</span>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setCadastro({ id: requisito.funcionario_id, nome: requisito.funcionario_nome })}>
-                      Cadastrar PIN
-                    </Button>
-                  </div>
-                )}
+                <Input
+                  id={`pin-transacao-${chave}`}
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  autoComplete="off"
+                  value={pins[chave] ?? ""}
+                  onChange={(event) =>
+                    setPins((atual) => ({
+                      ...atual,
+                      [chave]: event.target.value.replace(/\D/g, ""),
+                    }))
+                  }
+                  placeholder="Informe o PIN"
+                />
               </div>
             );
           })}
@@ -143,15 +125,6 @@ export function ValidarPinTransacaoDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
-      <CadastrarPinValidacaoDialog
-        funcionario={cadastro}
-        open={Boolean(cadastro)}
-        onOpenChange={(value) => !value && setCadastro(null)}
-        onConcluido={() => {
-          if (cadastro) setCadastrados((atual) => new Set(atual).add(cadastro.id));
-          setCadastro(null);
-        }}
-      />
     </Dialog>
   );
 }
