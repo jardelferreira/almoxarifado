@@ -3,12 +3,17 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   ClipboardSignature,
+  ArrowRightLeft,
+  Ban,
+  ChevronDown,
   FileDown,
   PackageCheck,
+  PackageX,
   Search,
   UserRound,
   UserRoundMinus,
   UserRoundPlus,
+  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -25,12 +30,33 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { getDB } from "@/db/db";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
 import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
 import { movimentacoesEquipamentosRepo } from "@/services/equipamentos/movimentacoes-repo";
-import type { Equipamento, EstoqueEquipamento, Funcionario } from "@/types";
+import {
+  obterRequisitosValidacaoTransacao,
+  type RascunhoMovimentacaoValidavel,
+  type RequisitoValidacaoTransacao,
+} from "@/services/equipamentos/validacao-transacoes";
+import { ValidarTransacaoDialog } from "@/components/equipamentos/ValidarTransacaoDialog";
+import type {
+  Empresa,
+  Equipe,
+  Equipamento,
+  EstoqueEquipamento,
+  Funcionario,
+  ValidacaoTransacaoEntrada,
+} from "@/types";
 import { formatarCpf } from "@/utils/seguranca";
 import { num } from "@/utils/format";
 
@@ -47,7 +73,13 @@ type ItemPainel = {
   identificacao: string;
 };
 
-type AcaoPainel = "APROPRIAR" | "DEVOLVER";
+type AcaoPainel =
+  | "APROPRIAR"
+  | "DEVOLVER"
+  | "TRANSFERIR"
+  | "SINALIZAR_MANUTENCAO"
+  | "DEVOLVER_FORNECEDOR"
+  | "BAIXA";
 type ModoPainel = "ATENDIMENTO" | "CONSULTA";
 
 type ProprietarioConsulta = {
@@ -74,18 +106,26 @@ export function PainelApropriacoesPage() {
   const [acao, setAcao] = useState<AcaoPainel>("APROPRIAR");
   const [estoqueId, setEstoqueId] = useState<string | null>(null);
   const [quantidade, setQuantidade] = useState("1");
+  const [observacoes, setObservacoes] = useState("");
+  const [destinoFuncionarioId, setDestinoFuncionarioId] = useState<string | null>(null);
+  const [menuOpcoesAberto, setMenuOpcoesAberto] = useState<string | null>(null);
+  const [dialogConfirmacao, setDialogConfirmacao] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [buscaEquipamento, setBuscaEquipamento] = useState("");
   const [modo, setModo] = useState<ModoPainel>("ATENDIMENTO");
+  const [dialogValidacao, setDialogValidacao] = useState(false);
+  const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(null);
+  const [requisitosValidacao, setRequisitosValidacao] = useState<RequisitoValidacaoTransacao[]>([]);
 
   const dados = useLiveQuery(async () => {
     if (!projetoId) return null;
     const db = getDB();
-    const [funcionarios, equipamentos, estoques, equipes] = await Promise.all([
+    const [funcionarios, equipamentos, estoques, equipes, empresas] = await Promise.all([
       db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
       db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.equipes.where("projeto_id").equals(projetoId).toArray(),
+      db.empresas.where("projeto_id").equals(projetoId).toArray(),
     ]);
 
     const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
@@ -148,6 +188,7 @@ export function PainelApropriacoesPage() {
         .filter((item) => item.status === "ATIVO")
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
       equipes,
+      empresas,
       itens: itens.sort((a, b) => a.equipamento.nome.localeCompare(b.equipamento.nome, "pt-BR")),
       disponiveis: disponiveis.sort((a, b) =>
         a.equipamento.nome.localeCompare(b.equipamento.nome, "pt-BR"),
@@ -180,6 +221,8 @@ export function PainelApropriacoesPage() {
           item.identificacao,
           item.estoque.patrimonio,
           item.estoque.serial,
+          origemEquipamento(item.estoque, dados.equipes, dados.empresas).equipe,
+          origemEquipamento(item.estoque, dados.equipes, dados.empresas).empresa,
           ...item.proprietarios.flatMap((proprietario) => [
             proprietario.nome,
             proprietario.matricula,
@@ -196,13 +239,30 @@ export function PainelApropriacoesPage() {
     setAcao("APROPRIAR");
     setEstoqueId(null);
     setQuantidade("1");
+    setObservacoes("");
+    setDestinoFuncionarioId(null);
     setDialogAcao(true);
   };
 
   const abrirDevolucao = (item: ItemPainel) => {
     setAcao("DEVOLVER");
     setEstoqueId(item.estoque.id);
-    setQuantidade(item.equipamento.tipo_controle === "INDIVIDUAL" ? "1" : "1");
+    setQuantidade("1");
+    setObservacoes("");
+    setDestinoFuncionarioId(null);
+    setDialogAcao(true);
+  };
+
+  const abrirAcaoAdicional = (
+    item: ItemPainel,
+    proximaAcao: Exclude<AcaoPainel, "APROPRIAR" | "DEVOLVER">,
+  ) => {
+    setMenuOpcoesAberto(null);
+    setAcao(proximaAcao);
+    setEstoqueId(item.estoque.id);
+    setQuantidade("1");
+    setObservacoes("");
+    setDestinoFuncionarioId(null);
     setDialogAcao(true);
   };
 
@@ -215,6 +275,285 @@ export function PainelApropriacoesPage() {
           .trim()
           .toLowerCase() === "almoxarifado",
     )?.id;
+
+  const manutencaoId = () =>
+    dados?.equipes.find(
+      (item) =>
+        item.nome
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .trim()
+          .toLowerCase() === "manutencao",
+    )?.id;
+
+  const descricaoAcao = (valor: AcaoPainel) =>
+    ({
+      APROPRIAR: "Apropriar equipamento",
+      DEVOLVER: "Desapropriar equipamento",
+      TRANSFERIR: "Transferir equipamento",
+      SINALIZAR_MANUTENCAO: "Sinalizar para manutenção",
+      DEVOLVER_FORNECEDOR: "Devolver ao fornecedor",
+      BAIXA: "Registrar baixa definitiva",
+    })[valor];
+
+  const exigeConfirmacao = (valor: AcaoPainel) => valor === "BAIXA";
+
+  const executarAcao = async (
+    validacao: ValidacaoTransacaoEntrada[] = [],
+    propagarErro = false,
+  ) => {
+    if (!projetoId || !funcionarioId || !funcionario || !estoqueId) {
+      toast.error("Selecione o funcionário e o equipamento.");
+      return;
+    }
+
+    const item = acao === "APROPRIAR" ? estoqueSelecionado : itemDevolucao;
+    if (!item) return;
+    const quantidadeNumero =
+      item.equipamento.tipo_controle === "INDIVIDUAL" ? 1 : Number(quantidade);
+    if (!Number.isInteger(quantidadeNumero) || quantidadeNumero <= 0) {
+      toast.error("Informe uma quantidade inteira maior que zero.");
+      return;
+    }
+    const equipeAlmoxarifado = almoxarifadoId();
+    if (!equipeAlmoxarifado) {
+      toast.error("A equipe Almoxarifado não foi encontrada neste projeto.");
+      return;
+    }
+    if (acao === "SINALIZAR_MANUTENCAO" && !manutencaoId()) {
+      toast.error("A equipe Manutenção não foi encontrada neste projeto.");
+      return;
+    }
+    if (
+      acao === "TRANSFERIR" &&
+      (!destinoFuncionarioId || destinoFuncionarioId === funcionarioId)
+    ) {
+      toast.error("Selecione um funcionário de destino diferente do atual.");
+      return;
+    }
+
+    const movimentoValidavel: RascunhoMovimentacaoValidavel =
+      acao === "APROPRIAR"
+        ? {
+            projeto_id: projetoId,
+            tipo: "SAIDA",
+            tipo_origem: "EQUIPE",
+            origem_id: equipeAlmoxarifado,
+            tipo_destino: "FUNCIONARIO",
+            destino_id: funcionarioId,
+          }
+        : acao === "TRANSFERIR"
+          ? {
+              projeto_id: projetoId,
+              tipo: "TRANSFERENCIA",
+              tipo_origem: "FUNCIONARIO",
+              origem_id: funcionarioId,
+              tipo_destino: "FUNCIONARIO",
+              destino_id: destinoFuncionarioId!,
+            }
+          : {
+              projeto_id: projetoId,
+              tipo: "DEVOLUCAO",
+              tipo_origem: "FUNCIONARIO",
+              origem_id: funcionarioId,
+              tipo_destino: "EQUIPE",
+              destino_id: equipeAlmoxarifado,
+            };
+
+    if (validacao.length === 0) {
+      const requisitos = await obterRequisitosValidacaoTransacao(movimentoValidavel);
+      if (requisitos.length > 0) {
+        setMovimentoPendente(movimentoValidavel);
+        setRequisitosValidacao(requisitos);
+        setDialogValidacao(true);
+        return;
+      }
+    }
+
+    setSalvando(true);
+    try {
+      const estado = await estadoEquipamentosRepo.calcular(projetoId, estoqueId);
+      const observacaoInformada = observacoes.trim();
+      const data = new Date().toISOString().slice(0, 10);
+      const salvarMovimentacao = (
+        dadosMovimentacao: Parameters<typeof movimentacoesEquipamentosRepo.salvar>[0],
+      ) => movimentacoesEquipamentosRepo.salvar(dadosMovimentacao);
+
+      if (acao === "APROPRIAR") {
+        if (estado.disponivel < quantidadeNumero)
+          throw new Error(`Quantidade disponível: ${estado.disponivel}.`);
+        await salvarMovimentacao({
+          projeto_id: projetoId,
+          estoque_equipamento_id: estoqueId,
+          tipo: "SAIDA",
+          quantidade: quantidadeNumero,
+          tipo_origem: "EQUIPE",
+          origem_id: equipeAlmoxarifado,
+          tipo_destino: "FUNCIONARIO",
+          destino_id: funcionarioId,
+          data,
+          referencia_documento: null,
+          observacoes: observacaoInformada || "Apropriação realizada pelo Painel de Atendimento.",
+          validacao,
+        });
+        toast.success(`Equipamento apropriado para ${funcionario.nome}.`);
+      } else {
+        const atual = estado.funcionarios.get(funcionarioId) ?? 0;
+        if (atual < quantidadeNumero)
+          throw new Error(`Quantidade apropriada atualmente: ${atual}.`);
+        if (acao === "SINALIZAR_MANUTENCAO" && estado.manutencao > 0) {
+          throw new Error(
+            "Este registro já possui quantidade sinalizada para manutenção. Conclua o fluxo de manutenção antes de sinalizar novamente.",
+          );
+        }
+
+        if (acao === "DEVOLVER") {
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "DEVOLUCAO",
+            quantidade: quantidadeNumero,
+            tipo_origem: "FUNCIONARIO",
+            origem_id: funcionarioId,
+            tipo_destino: "EQUIPE",
+            destino_id: equipeAlmoxarifado,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada || "Desapropriação realizada pelo Painel de Atendimento.",
+            validacao,
+          });
+          toast.success("Equipamento devolvido ao Almoxarifado.");
+        } else if (acao === "TRANSFERIR") {
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "TRANSFERENCIA",
+            quantidade: quantidadeNumero,
+            tipo_origem: "FUNCIONARIO",
+            origem_id: funcionarioId,
+            tipo_destino: "FUNCIONARIO",
+            destino_id: destinoFuncionarioId!,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada || "Transferência realizada pelo Painel de Atendimento.",
+            validacao,
+          });
+          toast.success("Equipamento transferido com sucesso.");
+        } else if (acao === "SINALIZAR_MANUTENCAO") {
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "DEVOLUCAO",
+            quantidade: quantidadeNumero,
+            tipo_origem: "FUNCIONARIO",
+            origem_id: funcionarioId,
+            tipo_destino: "EQUIPE",
+            destino_id: equipeAlmoxarifado,
+            data,
+            referencia_documento: null,
+            observacoes: observacaoInformada || "Devolução para sinalização de manutenção.",
+            validacao,
+          });
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "SINALIZAR_MANUTENCAO",
+            quantidade: quantidadeNumero,
+            tipo_origem: "EQUIPE",
+            origem_id: equipeAlmoxarifado,
+            tipo_destino: "EQUIPE",
+            destino_id: manutencaoId()!,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada || "Sinalização para manutenção pelo Painel de Atendimento.",
+          });
+          toast.success("Equipamento devolvido e sinalizado para manutenção.");
+        } else if (acao === "DEVOLVER_FORNECEDOR") {
+          if (item.estoque.vinculo === "PROPRIO") {
+            throw new Error("Equipamentos próprios devem seguir o fluxo de baixa definitiva.");
+          }
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "DEVOLUCAO",
+            quantidade: quantidadeNumero,
+            tipo_origem: "FUNCIONARIO",
+            origem_id: funcionarioId,
+            tipo_destino: "EQUIPE",
+            destino_id: equipeAlmoxarifado,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada || "Devolução ao Almoxarifado para retorno ao fornecedor.",
+            validacao,
+          });
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "DEVOLUCAO_FORNECEDOR",
+            quantidade: quantidadeNumero,
+            tipo_origem: "EQUIPE",
+            origem_id: equipeAlmoxarifado,
+            tipo_destino: "EMPRESA",
+            destino_id: item.estoque.empresa_id,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada ||
+              "Devolução ao fornecedor realizada pelo Painel de Atendimento.",
+          });
+          toast.success("Equipamento devolvido ao fornecedor.");
+        } else {
+          if (item.estoque.vinculo !== "PROPRIO") {
+            throw new Error(
+              "Equipamentos alugados ou emprestados devem ser devolvidos ao fornecedor.",
+            );
+          }
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "DEVOLUCAO",
+            quantidade: quantidadeNumero,
+            tipo_origem: "FUNCIONARIO",
+            origem_id: funcionarioId,
+            tipo_destino: "EQUIPE",
+            destino_id: equipeAlmoxarifado,
+            data,
+            referencia_documento: null,
+            observacoes: observacaoInformada || "Devolução para baixa definitiva.",
+            validacao,
+          });
+          await salvarMovimentacao({
+            projeto_id: projetoId,
+            estoque_equipamento_id: estoqueId,
+            tipo: "BAIXA",
+            quantidade: quantidadeNumero,
+            tipo_origem: "EQUIPE",
+            origem_id: equipeAlmoxarifado,
+            tipo_destino: "EMPRESA",
+            destino_id: item.estoque.empresa_id,
+            data,
+            referencia_documento: null,
+            observacoes:
+              observacaoInformada || "Baixa definitiva realizada pelo Painel de Atendimento.",
+          });
+          toast.success("Equipamento devolvido e baixado definitivamente.");
+        }
+      }
+      setDialogAcao(false);
+      setDialogConfirmacao(false);
+    } catch (error) {
+      if (propagarErro) throw error;
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível concluir o atendimento.",
+      );
+    } finally {
+      setSalvando(false);
+    }
+  };
 
   const salvarAcao = async () => {
     if (!projetoId || !funcionarioId || !funcionario || !estoqueId) {
@@ -234,54 +573,11 @@ export function PainelApropriacoesPage() {
       toast.error("A equipe Almoxarifado não foi encontrada neste projeto.");
       return;
     }
-
-    setSalvando(true);
-    try {
-      const estado = await estadoEquipamentosRepo.calcular(projetoId, estoqueId);
-      if (acao === "APROPRIAR") {
-        if (estado.disponivel < quantidadeNumero)
-          throw new Error(`Quantidade disponível: ${estado.disponivel}.`);
-        await movimentacoesEquipamentosRepo.salvar({
-          projeto_id: projetoId,
-          estoque_equipamento_id: estoqueId,
-          tipo: "SAIDA",
-          quantidade: quantidadeNumero,
-          tipo_origem: "EQUIPE",
-          origem_id: equipeAlmoxarifado,
-          tipo_destino: "FUNCIONARIO",
-          destino_id: funcionarioId,
-          data: new Date().toISOString().slice(0, 10),
-          referencia_documento: null,
-          observacoes: "Apropriação realizada pelo Painel de Atendimento.",
-        });
-        toast.success(`Equipamento apropriado para ${funcionario.nome}.`);
-      } else {
-        const atual = estado.funcionarios.get(funcionarioId) ?? 0;
-        if (atual < quantidadeNumero)
-          throw new Error(`Quantidade apropriada atualmente: ${atual}.`);
-        await movimentacoesEquipamentosRepo.salvar({
-          projeto_id: projetoId,
-          estoque_equipamento_id: estoqueId,
-          tipo: "DEVOLUCAO",
-          quantidade: quantidadeNumero,
-          tipo_origem: "FUNCIONARIO",
-          origem_id: funcionarioId,
-          tipo_destino: "EQUIPE",
-          destino_id: equipeAlmoxarifado,
-          data: new Date().toISOString().slice(0, 10),
-          referencia_documento: null,
-          observacoes: "Desapropriação realizada pelo Painel de Atendimento.",
-        });
-        toast.success("Equipamento devolvido ao Almoxarifado.");
-      }
-      setDialogAcao(false);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Não foi possível concluir o atendimento.",
-      );
-    } finally {
-      setSalvando(false);
+    if (exigeConfirmacao(acao)) {
+      setDialogConfirmacao(true);
+      return;
     }
+    await executarAcao();
   };
 
   if (!projetoId)
@@ -459,6 +755,16 @@ export function PainelApropriacoesPage() {
                             ? ` · Serial: ${item.estoque.serial}`
                             : ""}
                         </p>
+                        <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                          <Badge variant="outline">
+                            Equipe proprietária:{" "}
+                            {origemEquipamento(item.estoque, dados.equipes, dados.empresas).equipe}
+                          </Badge>
+                          <Badge variant="outline">
+                            Proprietário:{" "}
+                            {origemEquipamento(item.estoque, dados.equipes, dados.empresas).empresa}
+                          </Badge>
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-2 text-xs">
                         <Badge variant={item.proprietarios.length ? "default" : "outline"}>
@@ -553,7 +859,13 @@ export function PainelApropriacoesPage() {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      imprimirAtendimento(funcionario, equipe?.nome ?? "Sem equipe", dados.itens)
+                      imprimirAtendimento(
+                        funcionario,
+                        equipe?.nome ?? "Sem equipe",
+                        dados.itens,
+                        dados.equipes,
+                        dados.empresas,
+                      )
                     }
                   >
                     <FileDown className="mr-2 size-4" />
@@ -582,6 +894,7 @@ export function PainelApropriacoesPage() {
                         <tr>
                           <th className="px-4 py-3">Equipamento</th>
                           <th className="px-4 py-3">Identificação</th>
+                          <th className="px-4 py-3">Origem</th>
                           <th className="px-4 py-3 text-right">Quantidade</th>
                           <th className="px-4 py-3 text-right">Ação</th>
                         </tr>
@@ -601,20 +914,90 @@ export function PainelApropriacoesPage() {
                                 {referenciasFisicas(item.estoque, item.identificacao)}
                               </div>
                             </td>
+                            <td className="px-4 py-3">
+                              <p className="font-medium">
+                                {
+                                  origemEquipamento(item.estoque, dados.equipes, dados.empresas)
+                                    .equipe
+                                }
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {
+                                  origemEquipamento(item.estoque, dados.equipes, dados.empresas)
+                                    .empresa
+                                }
+                              </p>
+                            </td>
                             <td className="px-4 py-3 text-right font-semibold">
                               {num(item.quantidade)}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => abrirDevolucao(item)}
-                              >
-                                <UserRoundMinus className="mr-1.5 size-4" />
-                                Desapropriar
-                              </Button>
+                              <div className="flex flex-wrap justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  onClick={() => abrirDevolucao(item)}
+                                >
+                                  <UserRoundMinus className="mr-1.5 size-4" />
+                                  Desapropriar
+                                </Button>
+                                <DropdownMenu
+                                  open={menuOpcoesAberto === item.estoque.id}
+                                  onOpenChange={(open) =>
+                                    setMenuOpcoesAberto(open ? item.estoque.id : null)
+                                  }
+                                >
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="gap-1"
+                                    >
+                                      Opções
+                                      <ChevronDown className="size-4" aria-hidden="true" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-64">
+                                    <DropdownMenuItem
+                                      onSelect={() => abrirAcaoAdicional(item, "TRANSFERIR")}
+                                    >
+                                      <ArrowRightLeft className="size-4" />
+                                      Transferir para funcionário
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        abrirAcaoAdicional(item, "SINALIZAR_MANUTENCAO")
+                                      }
+                                    >
+                                      <Wrench className="size-4" />
+                                      Sinalizar para manutenção
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    {item.estoque.vinculo === "PROPRIO" ? (
+                                      <DropdownMenuItem
+                                        className="text-destructive focus:text-destructive"
+                                        onSelect={() => abrirAcaoAdicional(item, "BAIXA")}
+                                      >
+                                        <Ban className="size-4" />
+                                        Baixa definitiva
+                                      </DropdownMenuItem>
+                                    ) : (
+                                      <DropdownMenuItem
+                                        className="text-rose-700 focus:text-rose-700"
+                                        onSelect={() =>
+                                          abrirAcaoAdicional(item, "DEVOLVER_FORNECEDOR")
+                                        }
+                                      >
+                                        <PackageX className="size-4" />
+                                        Devolver ao fornecedor
+                                      </DropdownMenuItem>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -639,12 +1022,30 @@ export function PainelApropriacoesPage() {
           </Card>
         ))}
 
+      <ValidarTransacaoDialog
+        open={dialogValidacao}
+        movimento={movimentoPendente}
+        requisitos={requisitosValidacao}
+        salvando={salvando}
+        onOpenChange={(open) => {
+          setDialogValidacao(open);
+          if (!open) {
+            setMovimentoPendente(null);
+            setRequisitosValidacao([]);
+          }
+        }}
+        onConfirm={async (validacao) => {
+          await executarAcao(validacao, true);
+          setDialogValidacao(false);
+          setMovimentoPendente(null);
+          setRequisitosValidacao([]);
+        }}
+      />
+
       <Dialog open={dialogAcao} onOpenChange={(open) => !salvando && setDialogAcao(open)}>
         <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
           <DialogHeader>
-            <DialogTitle>
-              {acao === "APROPRIAR" ? "Apropriar equipamento" : "Desapropriar equipamento"}
-            </DialogTitle>
+            <DialogTitle>{descricaoAcao(acao)}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="rounded-lg border bg-muted/20 p-3 text-sm">
@@ -672,9 +1073,10 @@ export function PainelApropriacoesPage() {
                     className="h-12 border-primary/40 bg-background text-base font-semibold text-foreground shadow-sm data-[placeholder]:text-muted-foreground"
                     opcoes={dados.disponiveis.map((item) => ({
                       value: item.estoque.id,
-                      label: `${item.equipamento.nome} · disponível: ${item.disponivel}`,
+                      label: `${item.equipamento.nome} · ${origemEquipamento(item.estoque, dados.equipes, dados.empresas).equipe} · disponível: ${item.disponivel}`,
                       hint: [
                         referenciasEquipamento(item),
+                        origemEquipamento(item.estoque, dados.equipes, dados.empresas).texto,
                         referenciasFisicas(item.estoque, item.identificacao),
                       ]
                         .filter(Boolean)
@@ -693,6 +1095,15 @@ export function PainelApropriacoesPage() {
                       <p className="mt-1 text-muted-foreground">
                         {referenciasEquipamento(estoqueSelecionado)}
                       </p>
+                      <p className="mt-1 text-sm font-medium text-foreground">
+                        {
+                          origemEquipamento(
+                            estoqueSelecionado.estoque,
+                            dados.equipes,
+                            dados.empresas,
+                          ).texto
+                        }
+                      </p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {referenciasFisicas(
                           estoqueSelecionado.estoque,
@@ -707,6 +1118,52 @@ export function PainelApropriacoesPage() {
               <div className="rounded-lg border bg-muted/20 p-3 text-sm">
                 <p className="font-medium">{itemDevolucao?.equipamento.nome}</p>
                 <p className="text-muted-foreground">{itemDevolucao?.identificacao}</p>
+                {itemDevolucao && (
+                  <p className="mt-1 text-xs font-medium text-foreground">
+                    {origemEquipamento(itemDevolucao.estoque, dados.equipes, dados.empresas).texto}
+                  </p>
+                )}
+              </div>
+            )}
+            {acao === "TRANSFERIR" && (
+              <div className="space-y-2">
+                <Label>Funcionário de destino</Label>
+                <Combobox
+                  opcoes={dados.funcionarios
+                    .filter((item) => item.id !== funcionarioId)
+                    .map((item) => ({
+                      value: item.id,
+                      label: item.nome,
+                      hint: [
+                        item.matricula && `Matrícula: ${item.matricula}`,
+                        item.cpf && `CPF: ${formatarCpf(item.cpf)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    }))}
+                  value={destinoFuncionarioId}
+                  onChange={setDestinoFuncionarioId}
+                  placeholder="Pesquisar funcionário de destino…"
+                  vazio="Nenhum outro funcionário ativo encontrado."
+                />
+              </div>
+            )}
+            {acao === "SINALIZAR_MANUTENCAO" && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                O sistema registrará a devolução ao Almoxarifado e, em seguida, a sinalização para a
+                equipe Manutenção.
+              </div>
+            )}
+            {acao === "DEVOLVER_FORNECEDOR" && (
+              <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-950">
+                Como este equipamento não é próprio, ele será devolvido ao Almoxarifado e depois ao
+                proprietário cadastrado. Essa operação não registra baixa definitiva.
+              </div>
+            )}
+            {acao === "BAIXA" && (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+                A baixa é definitiva: a quantidade será retirada do saldo físico após a devolução ao
+                Almoxarifado e não poderá ser recuperada por uma simples desapropriação.
               </div>
             )}
             {estoqueSelecionado?.equipamento.tipo_controle === "QUANTITATIVO" ||
@@ -730,6 +1187,18 @@ export function PainelApropriacoesPage() {
                 </p>
               </div>
             ) : null}
+            {acao !== "APROPRIAR" && (
+              <div className="space-y-2">
+                <Label htmlFor="observacoes-painel">Observações</Label>
+                <Textarea
+                  id="observacoes-painel"
+                  value={observacoes}
+                  onChange={(event) => setObservacoes(event.target.value)}
+                  placeholder="Informe motivo, condição do equipamento ou outras observações…"
+                  className="min-h-24 text-base"
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button
@@ -743,13 +1212,69 @@ export function PainelApropriacoesPage() {
             <Button
               type="button"
               onClick={() => void salvarAcao()}
-              disabled={salvando || !estoqueId}
+              disabled={salvando || !estoqueId || (acao === "TRANSFERIR" && !destinoFuncionarioId)}
             >
               {salvando
                 ? "Registrando…"
                 : acao === "APROPRIAR"
                   ? "Confirmar apropriação"
-                  : "Confirmar devolução"}
+                  : `Continuar: ${descricaoAcao(acao).toLowerCase()}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={dialogConfirmacao}
+        onOpenChange={(open) => !salvando && setDialogConfirmacao(open)}
+      >
+        <DialogContent className="w-[calc(100vw-1rem)] max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Ban className="size-5 text-destructive" aria-hidden="true" />
+              Confirmar {descricaoAcao(acao).toLowerCase()}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p>
+              Esta ação altera a posse e será registrada no histórico do equipamento. Confirme
+              somente depois de revisar a quantidade e as observações.
+            </p>
+            {acao === "BAIXA" && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 font-semibold text-destructive">
+                Atenção: a baixa definitiva reduz o saldo físico e não é desfeita por uma simples
+                devolução.
+              </p>
+            )}
+            {acao === "SINALIZAR_MANUTENCAO" && (
+              <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">
+                Serão criados dois registros: devolução ao Almoxarifado e sinalização para
+                Manutenção.
+              </p>
+            )}
+            {acao === "DEVOLVER_FORNECEDOR" && (
+              <p className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-rose-950">
+                Serão criados dois registros: devolução ao Almoxarifado e devolução ao proprietário
+                do equipamento.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDialogConfirmacao(false)}
+              disabled={salvando}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant={acao === "BAIXA" ? "destructive" : "default"}
+              onClick={() => void executarAcao()}
+              disabled={salvando}
+            >
+              {salvando ? "Registrando…" : "Confirmar e registrar"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -805,6 +1330,21 @@ function referenciasFisicas(estoque: EstoqueEquipamento, identificacao: string):
   );
 }
 
+function origemEquipamento(
+  estoque: EstoqueEquipamento,
+  equipes: Equipe[],
+  empresas: Empresa[],
+): { equipe: string; empresa: string; texto: string } {
+  const equipe = equipes.find((item) => item.id === estoque.equipe_id)?.nome ?? "Projeto inteiro";
+  const empresa =
+    empresas.find((item) => item.id === estoque.empresa_id)?.nome ?? "Proprietário não localizado";
+  return {
+    equipe,
+    empresa,
+    texto: `Equipe proprietária: ${equipe} · Proprietário: ${empresa} · Vínculo: ${estoque.vinculo}`,
+  };
+}
+
 function normalizarBusca(valor: unknown): string {
   return String(valor ?? "")
     .normalize("NFD")
@@ -829,7 +1369,13 @@ function escapar(valor: unknown): string {
     .replaceAll("'", "&#039;");
 }
 
-function imprimirAtendimento(funcionario: Funcionario, equipe: string, itens: ItemPainel[]) {
+function imprimirAtendimento(
+  funcionario: Funcionario,
+  equipe: string,
+  itens: ItemPainel[],
+  equipes: Equipe[],
+  empresas: Empresa[],
+) {
   const janela = window.open("", "_blank", "width=1000,height=800");
   if (!janela) {
     toast.error("O navegador bloqueou a janela de impressão.");
@@ -839,12 +1385,12 @@ function imprimirAtendimento(funcionario: Funcionario, equipe: string, itens: It
     ? itens
         .map(
           (item) =>
-            `<tr><td>${escapar(item.equipamento.nome)}</td><td>${escapar(item.identificacao)}</td><td>${escapar(item.quantidade)}</td></tr>`,
+            `<tr><td>${escapar(item.equipamento.nome)}</td><td>${escapar(item.identificacao)}</td><td>${escapar(origemEquipamento(item.estoque, equipes, empresas).equipe)}</td><td>${escapar(origemEquipamento(item.estoque, equipes, empresas).empresa)}</td><td>${escapar(item.quantidade)}</td></tr>`,
         )
         .join("")
-    : `<tr><td colspan="3">Nenhum equipamento apropriado.</td></tr>`;
+    : `<tr><td colspan="5">Nenhum equipamento apropriado.</td></tr>`;
   janela.document.write(
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Atendimento de equipamentos — ${escapar(funcionario.nome)}</title><style>@page{size:A4 portrait;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172b3a;font-size:12px;margin:0}.topo{border-bottom:3px solid #17324d;padding-bottom:12px;margin-bottom:18px}.marca{font-size:10px;font-weight:700;letter-spacing:1.5px;color:#17324d;text-transform:uppercase}h1{margin:5px 0;font-size:24px;color:#17324d}.dados{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:18px}.campo{border:1px solid #d9e0e7;border-radius:6px;padding:8px}.rotulo{display:block;color:#667788;font-size:9px;text-transform:uppercase;font-weight:700;margin-bottom:3px}table{width:100%;border-collapse:collapse}th{background:#17324d;color:white;text-align:left;padding:8px;font-size:10px;text-transform:uppercase}td{border-bottom:1px solid #d9e0e7;padding:8px;vertical-align:top}td:last-child,th:last-child{text-align:right}.assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:70px}.assinatura{border-top:1px solid #172b3a;text-align:center;padding-top:7px}.rodape{margin-top:30px;border-top:1px solid #d9e0e7;padding-top:8px;color:#667788;font-size:10px}@media print{.acoes{display:none}}</style></head><body><div class="acoes" style="text-align:right;margin-bottom:12px"><button onclick="window.print()">Imprimir / Salvar PDF</button></div><div class="topo"><div class="marca">ALMOXARIFADO · Atendimento de equipamentos</div><h1>Ficha de atendimento</h1><div>Emitido em ${escapar(new Date().toLocaleString("pt-BR"))}</div></div><div class="dados"><div class="campo"><span class="rotulo">Funcionário</span>${escapar(funcionario.nome)}</div><div class="campo"><span class="rotulo">CPF</span>${escapar(formatarCpf(funcionario.cpf) || "Não informado")}</div><div class="campo"><span class="rotulo">Equipe</span>${escapar(equipe)}</div></div><table><thead><tr><th>Equipamento</th><th>Identificação</th><th>Quantidade</th></tr></thead><tbody>${linhas}</tbody></table><div class="assinaturas"><div class="assinatura">Funcionário atendido</div><div class="assinatura">Responsável pelo almoxarifado</div></div><div class="rodape">Documento emitido a partir do estado atual das apropriações do projeto.</div><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300));</script></body></html>`,
+    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Atendimento de equipamentos — ${escapar(funcionario.nome)}</title><style>@page{size:A4 portrait;margin:16mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#172b3a;font-size:12px;margin:0}.topo{border-bottom:3px solid #17324d;padding-bottom:12px;margin-bottom:18px}.marca{font-size:10px;font-weight:700;letter-spacing:1.5px;color:#17324d;text-transform:uppercase}h1{margin:5px 0;font-size:24px;color:#17324d}.dados{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-bottom:18px}.campo{border:1px solid #d9e0e7;border-radius:6px;padding:8px}.rotulo{display:block;color:#667788;font-size:9px;text-transform:uppercase;font-weight:700;margin-bottom:3px}table{width:100%;border-collapse:collapse}th{background:#17324d;color:white;text-align:left;padding:8px;font-size:10px;text-transform:uppercase}td{border-bottom:1px solid #d9e0e7;padding:8px;vertical-align:top}td:last-child,th:last-child{text-align:right}.assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:70px}.assinatura{border-top:1px solid #172b3a;text-align:center;padding-top:7px}.rodape{margin-top:30px;border-top:1px solid #d9e0e7;padding-top:8px;color:#667788;font-size:10px}@media print{.acoes{display:none}}</style></head><body><div class="acoes" style="text-align:right;margin-bottom:12px"><button onclick="window.print()">Imprimir / Salvar PDF</button></div><div class="topo"><div class="marca">ALMOXARIFADO · Atendimento de equipamentos</div><h1>Ficha de atendimento</h1><div>Emitido em ${escapar(new Date().toLocaleString("pt-BR"))}</div></div><div class="dados"><div class="campo"><span class="rotulo">Funcionário</span>${escapar(funcionario.nome)}</div><div class="campo"><span class="rotulo">CPF</span>${escapar(formatarCpf(funcionario.cpf) || "Não informado")}</div><div class="campo"><span class="rotulo">Equipe</span>${escapar(equipe)}</div></div><table><thead><tr><th>Equipamento</th><th>Identificação</th><th>Equipe proprietária</th><th>Proprietário</th><th>Quantidade</th></tr></thead><tbody>${linhas}</tbody></table><div class="assinaturas"><div class="assinatura">Funcionário atendido</div><div class="assinatura">Responsável pelo almoxarifado</div></div><div class="rodape">Documento emitido a partir do estado atual das apropriações do projeto.</div><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300));</script></body></html>`,
   );
   janela.document.close();
   janela.focus();
