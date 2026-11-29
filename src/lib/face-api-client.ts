@@ -1,4 +1,5 @@
 import { clienteFaceApiRepo } from "@/services/cliente-face-api-repo";
+import type { ClienteFaceApiRemoto } from "@/types";
 
 const STORAGE_KEY = "almoxarifado.face-api.config.v1";
 const DEFAULT_API_URL = "http://127.0.0.1:8767";
@@ -81,7 +82,7 @@ function erroAdmin(status: number) {
   if (status === 401) return "A X-Admin-Key é inválida ou não foi informada.";
   if (status === 403) return "A X-Admin-Key não tem permissão para esta operação.";
   if (status === 404) return "O client facial não foi encontrado na API.";
-  if (status === 409) return "Já existe um client facial ativo para este projeto.";
+  if (status === 409) return "A API recusou a operação porque o estado atual do client mudou.";
   return `A API facial respondeu com HTTP ${status} na operação administrativa.`;
 }
 function erroHttp(status: number) {
@@ -118,7 +119,7 @@ async function fetchApi(path: string, options: RequestInit = {}, key?: string, p
     window.clearTimeout(timer);
   }
 }
-async function fetchAdmin(path: string, options: RequestInit = {}) {
+async function fetchAdmin(path: string, options: RequestInit = {}, aceitarStatus: number[] = []) {
   const cfg = obterConfiguracaoFaceApi();
   if (!cfg.adminKey) throw new Error("Informe a X-Admin-Key nas configurações da API facial.");
   const controller = new AbortController();
@@ -131,7 +132,8 @@ async function fetchAdmin(path: string, options: RequestInit = {}) {
       signal: controller.signal,
     });
     const body = await bodyJson(response);
-    if (!response.ok) throw new Error(erroAdmin(response.status));
+    if (!response.ok && !aceitarStatus.includes(response.status))
+      throw new Error(erroAdmin(response.status));
     return body;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError")
@@ -150,6 +152,46 @@ function strings(value: unknown): string[] {
 }
 export async function obterClienteFaceApi(projetoId: string) {
   return clienteFaceApiRepo.obter(projetoId);
+}
+export async function listarClientesFaceApi(): Promise<ClienteFaceApiRemoto[]> {
+  const cfg = obterConfiguracaoFaceApi();
+  if (!cfg.adminKey) throw new Error("Informe a X-Admin-Key nas configurações da API facial.");
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(`${cfg.apiUrl}/v1/experimental/clients`, {
+      headers: { "X-Admin-Key": cfg.adminKey },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(erroAdmin(response.status));
+    const body = await response.json();
+    const itens = Array.isArray(body)
+      ? body
+      : body && typeof body === "object" && Array.isArray(body.clients)
+        ? body.clients
+        : [];
+    return itens
+      .map((item): ClienteFaceApiRemoto => {
+        const registro = item as Record<string, unknown>;
+        return {
+          client_id: String(registro.client_id ?? registro.id ?? ""),
+          display_name: String(registro.display_name ?? "Client sem nome"),
+          scopes: strings(registro.scopes),
+          created_at: typeof registro.created_at === "string" ? registro.created_at : null,
+          revoked_at: typeof registro.revoked_at === "string" ? registro.revoked_at : null,
+          ativo: !registro.revoked_at,
+        };
+      })
+      .filter((item) => item.client_id);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError")
+      throw new Error("A API facial não respondeu durante a listagem de clients.");
+    if (error instanceof Error && error.message.includes("API facial")) throw error;
+    throw new Error("Não foi possível listar os clients faciais. Verifique a URL e o CORS.");
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 export async function criarClienteFaceApi(
   projetoId: string,
@@ -252,10 +294,31 @@ export async function rotacionarClienteFaceApi(projetoId: string) {
 export async function revogarClienteFaceApi(projetoId: string) {
   const cliente = await clienteFaceApiRepo.obter(projetoId);
   if (!cliente) return;
-  await fetchAdmin(`/v1/experimental/clients/${encodeURIComponent(cliente.client_id)}`, {
-    method: "DELETE",
+  await fetchAdmin(
+    `/v1/experimental/clients/${encodeURIComponent(cliente.client_id)}`,
+    {
+      method: "DELETE",
+    },
+    [404, 409],
+  );
+  await clienteFaceApiRepo.inativar(projetoId, cliente.client_id);
+}
+export async function ativarClienteFaceApi(projetoId: string, clientId: string, apiKey: string) {
+  const remoto = (await listarClientesFaceApi()).find((item) => item.client_id === clientId);
+  if (!remoto) throw new Error("Client não encontrado na API facial.");
+  if (!remoto.ativo) throw new Error("Este client está revogado na API facial.");
+  if (!apiKey.trim())
+    throw new Error("Informe a API-key deste client. A API não a exibe novamente na listagem.");
+  const cliente = await clienteFaceApiRepo.listar(projetoId);
+  const local = cliente.find((item) => item.client_id === clientId);
+  if (local) return clienteFaceApiRepo.ativar(projetoId, clientId, apiKey);
+  return clienteFaceApiRepo.salvar(projetoId, {
+    client_id: clientId,
+    display_name: remoto.display_name,
+    api_key: apiKey.trim(),
+    scopes: remoto.scopes,
+    ativo: true,
   });
-  await clienteFaceApiRepo.limpar(projetoId);
 }
 export async function testarConexaoFaceApi() {
   const { response, body } = await fetchApi("/health", {}, obterConfiguracaoFaceApi().apiKey, 5000);
