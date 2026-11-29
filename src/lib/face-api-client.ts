@@ -346,6 +346,18 @@ export async function autorizarSubjectFaceApi(projetoId: string, subjectId: stri
   await autorizarSubjectsFaceApi(projetoId, [...configuracao.authorizedSubjectIds, id]);
 }
 
+export async function sincronizarFuncionarioComClienteFaceApi(
+  projetoId: string,
+  funcionarioId: string,
+): Promise<void> {
+  const configuracao = await obterConfiguracaoFaceApi(projetoId);
+  if (!configuracao.clientId || !configuracao.adminKey) return;
+  await autorizarSubjectsFaceApi(projetoId, [
+    ...configuracao.authorizedSubjectIds,
+    funcionarioId,
+  ]);
+}
+
 async function jsonResponse(response: Response): Promise<Record<string, unknown>> {
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return {};
