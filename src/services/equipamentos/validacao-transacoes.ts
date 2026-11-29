@@ -26,6 +26,7 @@ export type RequisitoValidacaoTransacao = {
   funcionario_id: string;
   funcionario_nome: string;
   papel: PapelValidacaoTransacao;
+  possui_validacao: boolean;
 };
 
 export async function obterMetodoValidacaoTransacao(
@@ -65,28 +66,32 @@ export function listarMetodosValidacaoTransacao(): MetodoValidacaoDisponivel[] {
 
 function adicionarRequisito(
   requisitos: RequisitoValidacaoTransacao[],
-  funcionario: Pick<Funcionario, "id" | "nome" | "pin_hash" | "pin_salt" | "pin_iteracoes">,
+  funcionario: Pick<
+    Funcionario,
+    | "id"
+    | "nome"
+    | "pin_hash"
+    | "pin_salt"
+    | "pin_iteracoes"
+    | "biometria_facial_cadastrada"
+  >,
   papel: PapelValidacaoTransacao,
   metodo: MetodoValidacaoDisponivel["id"],
 ) {
-  const possuiPin = Boolean(
-    funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes,
-  );
-
-  // Cada método possui sua própria condição de participação. O PIN não pode
-  // bloquear o facial: o funcionário pode ter facial cadastrada sem possuir PIN.
-  if (metodo === "PIN" && !possuiPin) return;
   if (metodo === "DIGITAL") return;
-
-  requisitos.push({ funcionario_id: funcionario.id, funcionario_nome: funcionario.nome, papel });
+  const possuiPin = Boolean(funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes);
+  requisitos.push({
+    funcionario_id: funcionario.id,
+    funcionario_nome: funcionario.nome,
+    papel,
+    possui_validacao:
+      metodo === "PIN" ? possuiPin : Boolean(funcionario.biometria_facial_cadastrada),
+  });
 }
 
 /**
- * Calcula os participantes de acordo com o método configurado:
- * - PIN: somente funcionários com PIN cadastrado;
- * - FACIAL: todos os funcionários envolvidos, pois a Face API confirma se
- *   existe biometria autorizada e se a captura corresponde ao subject_id;
- * - DIGITAL: reservado para a futura implementação do leitor local.
+ * A validação é exigida para todo participante quando a regra está ativa. Se
+ * a credencial estiver ausente, a tela operacional deve oferecer seu cadastro.
  */
 export async function obterRequisitosValidacaoTransacao(
   movimento: RascunhoMovimentacaoValidavel,
@@ -104,7 +109,6 @@ export async function obterRequisitosValidacaoTransacao(
     return [];
   }
   const metodo = configuracao.seguranca.metodo_validacao_transacoes_equipamentos;
-  if (metodo === "DIGITAL") return [];
   const db = getDB();
   const requisitos: RequisitoValidacaoTransacao[] = [];
 
@@ -150,7 +154,7 @@ export async function validarTransacaoPorPin(
       !funcionario?.pin_hash ||
       !funcionario.pin_salt ||
       !funcionario.pin_iteracoes ||
-      !(await verificarPin(entrada.pin, {
+      !(await verificarPin(entrada.metodo === "PIN" ? entrada.pin : "", {
         pin_hash: funcionario.pin_hash,
         pin_salt: funcionario.pin_salt,
         pin_iteracoes: funcionario.pin_iteracoes,
