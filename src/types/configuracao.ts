@@ -39,8 +39,24 @@ export type ConfiguracaoSeguranca = {
   exigir_validacao_transacoes_equipamentos: boolean;
   /** Método escolhido para a validação quando novos módulos estiverem disponíveis. */
   metodo_validacao_transacoes_equipamentos: MetodoValidacaoTransacao;
-  /** Escore mínimo aceito para validação facial assistida (0 a 1). */
-  limiar_reconhecimento_facial: number;
+};
+
+export type ConfiguracaoFaceApiCliente = {
+  client_id: string;
+  display_name: string;
+  api_key: string;
+  scopes: string[];
+  revoked: boolean;
+  created_at?: string;
+};
+
+/** Configuração operacional compartilhável do provedor facial.
+ * A chave administrativa nunca pertence a este objeto. */
+export type ConfiguracaoFaceApi = {
+  api_url: string;
+  client_id_ativo: string;
+  clientes: ConfiguracaoFaceApiCliente[];
+  subject_ids_autorizados: string[];
 };
 
 export interface Configuracao {
@@ -51,6 +67,7 @@ export interface Configuracao {
   estoque: ConfiguracaoEstoque;
   inventario: ConfiguracaoInventario;
   seguranca: ConfiguracaoSeguranca;
+  face_api: ConfiguracaoFaceApi;
   casas_decimais: number;
   criado_em: string;
   atualizado_em: string;
@@ -94,7 +111,12 @@ export function criarConfiguracaoPadrao(
     seguranca: {
       exigir_validacao_transacoes_equipamentos: false,
       metodo_validacao_transacoes_equipamentos: "PIN",
-      limiar_reconhecimento_facial: 0.55,
+    },
+    face_api: {
+      api_url: "http://127.0.0.1:8767",
+      client_id_ativo: "",
+      clientes: [],
+      subject_ids_autorizados: [],
     },
     casas_decimais: 2,
     criado_em: criadoEm,
