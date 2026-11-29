@@ -214,7 +214,16 @@ export function formatarDataHoraRelatorio(valor: string | Date | null | undefine
 }
 
 function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: RelatorioFormato): void {
-  const linhas = config.linhas.map((linha) => config.colunas.map((coluna) => linha[coluna] ?? ""));
+  const formatosNumero = new Set(config.formatosNumero ?? []);
+  const linhasDados = config.linhas.map((linha) => config.colunas.map((coluna) => linha[coluna] ?? ""));
+  const linhaTotal = config.linhas.length > 0
+    ? config.colunas.map((coluna, indice) => {
+        if (indice === 0) return "TOTAL";
+        if (!formatosNumero.has(coluna)) return "";
+        return config.linhas.reduce((total, linha) => total + (typeof linha[coluna] === "number" ? Number(linha[coluna]) : 0), 0);
+      })
+    : null;
+  const linhas = linhaTotal ? [...linhasDados, linhaTotal] : linhasDados;
   const worksheet = XLSX.utils.aoa_to_sheet([config.colunas, ...linhas]);
 
   worksheet["!autofilter"] = { ref: worksheet["!ref"] ?? "A1" };
@@ -238,7 +247,6 @@ function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: Relato
     }
   }
 
-  const formatosNumero = new Set(config.formatosNumero ?? []);
   for (let linha = 1; linha <= range.e.r; linha += 1) {
     for (let coluna = range.s.c; coluna <= range.e.c; coluna += 1) {
       const chave = config.colunas[coluna];
@@ -250,6 +258,15 @@ function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: Relato
         celula.s = {
           ...(celula.s ?? {}),
           fill: { fgColor: { rgb: "F7F9FB" } },
+        };
+      }
+
+      if (linhaTotal && linha === range.e.r) {
+        celula.s = {
+          ...(celula.s ?? {}),
+          fill: { fgColor: { rgb: "DCEAF2" } },
+          font: { bold: true, color: { rgb: "17324D" } },
+          border: { top: { style: "medium", color: { rgb: "17324D" } } },
         };
       }
 
@@ -647,6 +664,70 @@ export function exportarRelatorioEquipamentosEquipe(
         MANUTENCAO: 14,
         ENCERRADO: 14,
       },
+      formatosNumero: ["TOTAL", "DISPONIVEL", "EM_USO", "MANUTENCAO", "ENCERRADO"],
+    },
+    formato,
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Relatório por proprietário                                                  */
+/* -------------------------------------------------------------------------- */
+
+export type RelatorioEquipamentosProprietario = RelatorioEquipamentosEquipe;
+
+export async function consultarRelatorioEquipamentosProprietario(
+  projetoId: string,
+): Promise<RelatorioEquipamentosProprietario> {
+  const db = getDB();
+  const [estoques, empresas] = await Promise.all([
+    db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
+    db.empresas.where("projeto_id").equals(projetoId).toArray(),
+  ]);
+  const nomesEmpresas = new Map(empresas.map((empresa) => [empresa.id, empresa.nome]));
+  const mapa = new Map<string, RelatorioEquipeLinha>();
+  const resumo: ResumoSituacao = { total: 0, disponivel: 0, emUso: 0, manutencao: 0, encerrado: 0 };
+
+  for (const estoque of estoques) {
+    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const proprietarioId = estoque.empresa_id || null;
+    const proprietarioNome = proprietarioId
+      ? nomesEmpresas.get(proprietarioId) ?? "Proprietário não localizado"
+      : "Proprietário não informado";
+
+    resumo.total += estado.saldo;
+    resumo.disponivel += estado.disponivel;
+    resumo.emUso += estado.apropriado;
+    resumo.manutencao += estado.manutencao;
+    resumo.encerrado += estado.devolvido + estado.baixado;
+
+    acumularEquipe(mapa, proprietarioId, proprietarioNome, "disponivel", estado.disponivel);
+    acumularEquipe(mapa, proprietarioId, proprietarioNome, "emUso", estado.apropriado);
+    acumularEquipe(mapa, proprietarioId, proprietarioNome, "manutencao", estado.manutencao);
+    acumularEquipe(mapa, proprietarioId, proprietarioNome, "encerrado", estado.devolvido + estado.baixado);
+  }
+
+  return { projetoId, linhas: [...mapa.values()].sort((a, b) => a.equipeNome.localeCompare(b.equipeNome, "pt-BR")), resumo };
+}
+
+export function exportarRelatorioEquipamentosProprietario(
+  relatorio: RelatorioEquipamentosProprietario,
+  formato: "xlsx" | "csv",
+) {
+  criarPlanilhaRelatorio(
+    {
+      nomeAba: "Por proprietário",
+      arquivo: `relatorio_equipamentos_por_proprietario_${new Date().toISOString().slice(0, 10)}`,
+      colunas: ["PROPRIETARIO", "TOTAL", "DISPONIVEL", "EM_USO", "MANUTENCAO", "ENCERRADO"],
+      linhas: relatorio.linhas.map((linha) => ({
+        PROPRIETARIO: linha.equipeNome,
+        TOTAL: linha.total,
+        DISPONIVEL: linha.disponivel,
+        EM_USO: linha.emUso,
+        MANUTENCAO: linha.manutencao,
+        ENCERRADO: linha.encerrado,
+      })),
+      larguras: { PROPRIETARIO: 36, TOTAL: 12, DISPONIVEL: 14, EM_USO: 12, MANUTENCAO: 14, ENCERRADO: 14 },
       formatosNumero: ["TOTAL", "DISPONIVEL", "EM_USO", "MANUTENCAO", "ENCERRADO"],
     },
     formato,
@@ -1086,9 +1167,17 @@ export type RelatorioManutencaoLinha = {
   estoque: EstoqueEquipamento;
   quantidade: number;
   identificacao: string;
+  numeroSerie: string | null;
+  patrimonio: string | null;
   origem: "ALMOXARIFADO" | "FUNCIONARIO";
   funcionario: Funcionario | undefined;
   equipe: Equipe | undefined;
+  empresa: Empresa | undefined;
+  equipeProprietaria: Equipe | undefined;
+  statusManutencao: string | null;
+  dataAbertura: string | null;
+  dataEnvio: string | null;
+  dataRetorno: string | null;
   observacaoInicial: string | null;
   observacaoManutencao: string | null;
 };
@@ -1120,6 +1209,8 @@ export async function consultarRelatorioEquipamentosManutencao(
   const categoriaPorId = new Map(categorias.map((item) => [item.id, item]));
   const funcionarioPorId = new Map(funcionarios.map((item) => [item.id, item]));
   const equipePorId = new Map(equipes.map((item) => [item.id, item]));
+  const empresas = await db.empresas.where("projeto_id").equals(projetoId).toArray();
+  const empresaPorId = new Map(empresas.map((item) => [item.id, item]));
   const movimentacaoPorId = new Map(movimentacoes.map((item) => [item.id, item]));
   const manutencoesPorEstoque = new Map<string, typeof manutencoes>();
   for (const manutencao of manutencoes) {
@@ -1143,10 +1234,10 @@ export async function consultarRelatorioEquipamentosManutencao(
       .sort((a, b) =>
         `${a.data}|${a.criado_em}|${a.id}`.localeCompare(`${b.data}|${b.criado_em}|${b.id}`),
       );
-    const primeiraObservacao =
-      estoque.observacoes?.trim() ||
-      movimentosDoEstoque.find((movimento) => movimento.observacoes?.trim())?.observacoes?.trim() ||
-      null;
+    const observacoesCronologicas = movimentosDoEstoque
+      .map((movimento) => movimento.observacoes?.trim())
+      .filter((observacao): observacao is string => Boolean(observacao));
+    const primeiraObservacao = estoque.observacoes?.trim() || observacoesCronologicas[0] || null;
     const ocorrenciaAberta = (manutencoesPorEstoque.get(estoque.id) ?? [])
       .filter(
         (item) =>
@@ -1160,10 +1251,22 @@ export async function consultarRelatorioEquipamentosManutencao(
           .reverse()
           .find(
             (movimento) =>
-              movimento.tipo === "SINALIZAR_MANUTENCAO" || movimento.tipo === "MANUTENCAO",
+              movimento.tipo === "SINALIZAR_MANUTENCAO" ||
+              movimento.tipo === "MANUTENCAO" ||
+              movimento.tipo === "ENVIO" ||
+              movimento.tipo === "RETIRADA_MANUTENCAO",
           );
+    const movimentoEnvio = ocorrenciaAberta?.movimento_envio_id
+      ? movimentacaoPorId.get(ocorrenciaAberta.movimento_envio_id)
+      : [...movimentosDoEstoque]
+          .reverse()
+          .find((movimento) => movimento.tipo === "ENVIO" || movimento.tipo === "RETIRADA_MANUTENCAO");
     const observacaoManutencao =
-      movimentoSinalizacao?.observacoes?.trim() || ocorrenciaAberta?.motivo?.trim() || null;
+      movimentoEnvio?.observacoes?.trim() ||
+      movimentoSinalizacao?.observacoes?.trim() ||
+      ocorrenciaAberta?.motivo?.trim() ||
+      null;
+    const origemMovimento = movimentoSinalizacao ?? movimentoEnvio;
 
     linhas.push({
       estoqueId: estoque.id,
@@ -1173,9 +1276,17 @@ export async function consultarRelatorioEquipamentosManutencao(
       quantidade: estado.manutencao,
       identificacao:
         estoque.identificacao || estoque.patrimonio || estoque.serial || "Sem identificação",
+      numeroSerie: estoque.serial || null,
+      patrimonio: estoque.patrimonio || null,
       origem: estado.apropriado > 0 ? "FUNCIONARIO" : "ALMOXARIFADO",
-      funcionario: undefined,
-      equipe: undefined,
+      funcionario: origemMovimento?.tipo_origem === "FUNCIONARIO" ? funcionarioPorId.get(origemMovimento.origem_id) : undefined,
+      equipe: origemMovimento?.tipo_origem === "EQUIPE" ? equipePorId.get(origemMovimento.origem_id) : undefined,
+      empresa: empresaPorId.get(estoque.empresa_id),
+      equipeProprietaria: estoque.equipe_id ? equipePorId.get(estoque.equipe_id) : undefined,
+      statusManutencao: ocorrenciaAberta?.status_operacional ?? "EM_MANUTENCAO",
+      dataAbertura: ocorrenciaAberta?.data_abertura ?? null,
+      dataEnvio: ocorrenciaAberta?.data_envio ?? movimentoEnvio?.data ?? null,
+      dataRetorno: ocorrenciaAberta?.data_retorno ?? null,
       observacaoInicial: primeiraObservacao,
       observacaoManutencao,
     });
@@ -1204,28 +1315,44 @@ export function exportarRelatorioEquipamentosManutencao(
       arquivo: `relatorio_equipamentos_manutencao_${new Date().toISOString().slice(0, 10)}`,
       colunas: [
         "EQUIPAMENTO",
-        "CATEGORIA",
         "IDENTIFICACAO",
+        "PROPRIETARIO",
+        "EQUIPE_PROPRIETARIA",
         "QUANTIDADE",
-        "ORIGEM",
+        "STATUS",
+        "DATA_ABERTURA",
+        "DATA_ENVIO",
+        "DATA_RETORNO",
         "OBSERVACAO_INICIAL",
         "SINALIZACAO_MANUTENCAO",
       ],
       linhas: relatorio.linhas.map((linha) => ({
         EQUIPAMENTO: linha.equipamento.nome,
-        CATEGORIA: linha.categoria?.nome ?? "—",
-        IDENTIFICACAO: linha.identificacao,
+        IDENTIFICACAO: [
+          `Identificação: ${linha.identificacao}`,
+          `Número de série: ${linha.numeroSerie ?? "—"}`,
+          `Patrimônio: ${linha.patrimonio ?? "—"}`,
+        ].join("\n"),
+        PROPRIETARIO: linha.empresa?.nome ?? "—",
+        EQUIPE_PROPRIETARIA: linha.equipeProprietaria?.nome ?? "Projeto inteiro",
         QUANTIDADE: linha.quantidade,
-        ORIGEM: linha.origem,
+        STATUS: linha.statusManutencao ?? "—",
+        DATA_ABERTURA: linha.dataAbertura ?? "",
+        DATA_ENVIO: linha.dataEnvio ?? "",
+        DATA_RETORNO: linha.dataRetorno ?? "",
         OBSERVACAO_INICIAL: linha.observacaoInicial ?? "",
         SINALIZACAO_MANUTENCAO: linha.observacaoManutencao ?? "",
       })),
       larguras: {
         EQUIPAMENTO: 34,
-        CATEGORIA: 22,
-        IDENTIFICACAO: 20,
+        IDENTIFICACAO: 32,
+        PROPRIETARIO: 28,
+        EQUIPE_PROPRIETARIA: 28,
         QUANTIDADE: 12,
-        ORIGEM: 28,
+        STATUS: 20,
+        DATA_ABERTURA: 16,
+        DATA_ENVIO: 16,
+        DATA_RETORNO: 16,
         OBSERVACAO_INICIAL: 42,
         SINALIZACAO_MANUTENCAO: 52,
       },
@@ -1494,7 +1621,7 @@ function imprimirTabelaRelatorioEquipamentos(
 </style>
 </head>
 <body>
-<div class="actions"><button onclick="window.close()">Fechar</button><button class="primary" onclick="window.print()">Imprimir / Salvar PDF</button></div>
+<div class="actions"><button id="fechar-relatorio" type="button">Fechar</button><button id="imprimir-relatorio" class="primary" type="button">Imprimir / Salvar PDF</button></div>
 <main class="report">
   <header class="topbar">
     <div><div class="brand">ALMOXARIFADO · Gestão local-first</div><h1>${escaparHtmlRelatorio(titulo)}</h1><div class="subtitle">Projeto: ${escaparHtmlRelatorio(projetoNome)}</div></div>
@@ -1505,9 +1632,13 @@ function imprimirTabelaRelatorioEquipamentos(
   <div class="note">Documento gerado a partir dos registros atuais do projeto. Os valores refletem o estado calculado no momento da emissão.</div>
   <footer class="footer"><span>ALMOXARIFADO · Gestão local-first</span><span>${escaparHtmlRelatorio(titulo)} · ${escaparHtmlRelatorio(new Date().toLocaleDateString("pt-BR"))}</span></footer>
 </main>
-<script>window.addEventListener("load",()=>setTimeout(()=>window.print(),350));</script>
 </body></html>`);
   janela.document.close();
+  janela.document.getElementById("fechar-relatorio")?.addEventListener("click", () => janela.close());
+  janela.document.getElementById("imprimir-relatorio")?.addEventListener("click", () => {
+    janela.focus();
+    janela.print();
+  });
   janela.focus();
 }
 
@@ -1575,6 +1706,32 @@ export function imprimirRelatorioEquipamentosEquipe(
       { label: "Em uso", valor: relatorio.resumo.emUso },
       { label: "Manutenção", valor: relatorio.resumo.manutencao },
       { label: "Encerrado", valor: relatorio.resumo.encerrado },
+    ],
+  );
+}
+
+export function imprimirRelatorioEquipamentosProprietario(
+  relatorio: RelatorioEquipamentosProprietario,
+  projetoNome: string,
+) {
+  imprimirTabelaRelatorioEquipamentos(
+    "Equipamentos por proprietário",
+    projetoNome,
+    ["Proprietário", "Total", "Disponível", "Em uso", "Manutenção", "Encerrado"],
+    relatorio.linhas.map((linha) => [
+      linha.equipeNome,
+      linha.total,
+      linha.disponivel,
+      linha.emUso,
+      linha.manutencao,
+      linha.encerrado,
+    ]),
+    [
+      { label: "Proprietários", valor: relatorio.linhas.length },
+      { label: "Total", valor: relatorio.resumo.total },
+      { label: "Disponível", valor: relatorio.resumo.disponivel },
+      { label: "Em uso", valor: relatorio.resumo.emUso },
+      { label: "Manutenção", valor: relatorio.resumo.manutencao },
     ],
   );
 }
@@ -1694,14 +1851,22 @@ export function imprimirRelatorioEquipamentosManutencao(
   imprimirTabelaRelatorioEquipamentos(
     "Equipamentos em manutenção",
     projetoNome,
-    ["Equipamento", "Categoria", "Identificação", "Quantidade", "Origem", "Observações"],
+    ["Equipamento", "Identificação / série / patrimônio", "Proprietário / equipe", "Quantidade", "Status", "Abertura", "Envio", "Retorno", "Observação inicial", "Última observação da manutenção"],
     relatorio.linhas.map((linha) => [
       linha.equipamento.nome,
-      linha.categoria?.nome ?? "—",
-      linha.identificacao,
+      [
+        `Identificação: ${linha.identificacao}`,
+        `Número de série: ${linha.numeroSerie ?? "—"}`,
+        `Patrimônio: ${linha.patrimonio ?? "—"}`,
+      ].join("\n"),
+      [linha.empresa?.nome ?? "—", linha.equipeProprietaria?.nome ?? "Projeto inteiro"].join(" / "),
       linha.quantidade,
-      linha.origem,
-      linha.estoque.observacoes ?? "",
+      linha.statusManutencao ?? "—",
+      linha.dataAbertura ?? "—",
+      linha.dataEnvio ?? "—",
+      linha.dataRetorno ?? "—",
+      linha.observacaoInicial ?? "—",
+      linha.observacaoManutencao ?? "—",
     ]),
     [
       { label: "Registros", valor: relatorio.totalRegistros },
