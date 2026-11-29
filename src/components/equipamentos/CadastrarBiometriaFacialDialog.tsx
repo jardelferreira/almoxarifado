@@ -23,11 +23,13 @@ export function CadastrarBiometriaFacialDialog({
   projetoId,
   open,
   onOpenChange,
+  onConcluido,
 }: {
   funcionario: FuncionarioFacial | null;
   projetoId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onConcluido?: () => void;
 }) {
   const [arquivos, setArquivos] = useState<File[]>([]);
   const [enviando, setEnviando] = useState(false);
@@ -161,6 +163,7 @@ export function CadastrarBiometriaFacialDialog({
       toast.success(
         `Biometria facial de ${funcionario.nome} cadastrada (${resultado.enrolledImages} imagens).`,
       );
+      onConcluido?.();
       fechar();
     } catch (error) {
       toast.error(
