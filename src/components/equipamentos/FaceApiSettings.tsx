@@ -17,8 +17,10 @@ import {
   atualizarEscoposClienteFaceApi,
   rotacionarClienteFaceApi,
   revogarClienteFaceApi,
+  listarClientesFaceApi,
+  ativarClienteFaceApi,
 } from "@/lib/face-api-client";
-import type { ClienteFaceApi } from "@/types";
+import type { ClienteFaceApi, ClienteFaceApiRemoto } from "@/types";
 
 const labels: Record<string, string> = {
   "capture:validate": "Validar imagem",
@@ -35,6 +37,10 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
   const [displayName, setDisplayName] = useState("PWA Almoxarifado");
   const [scopes, setScopes] = useState<string[]>([...FACE_API_SCOPES]);
   const [cliente, setCliente] = useState<ClienteFaceApi | undefined>();
+  const [clientesApi, setClientesApi] = useState<ClienteFaceApiRemoto[]>([]);
+  const [clienteSelecionadoId, setClienteSelecionadoId] = useState("");
+  const [apiKeySelecionada, setApiKeySelecionada] = useState("");
+  const [listandoClientes, setListandoClientes] = useState(false);
   const [testando, setTestando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [novaChave, setNovaChave] = useState<string | null>(null);
@@ -43,7 +49,13 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
     const cfg = obterConfiguracaoFaceApi();
     setApiUrl(cfg.apiUrl);
     setAdminKey(cfg.adminKey);
-    if (projetoId) void obterClienteFaceApi(projetoId).then(setCliente);
+    if (projetoId)
+      void obterClienteFaceApi(projetoId).then((atual) => {
+        setCliente(atual);
+        setClienteSelecionadoId(atual?.client_id ?? "");
+        setApiKeySelecionada(atual?.api_key ?? "");
+        if (atual?.scopes.length) setScopes(atual.scopes);
+      });
   }, [projetoId]);
   const salvarBase = () =>
     salvarConfiguracaoFaceApi({ apiUrl, apiKey: cliente?.api_key ?? "", adminKey });
@@ -61,6 +73,56 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
       toast.error("Falha ao testar a API facial.");
     } finally {
       setTestando(false);
+    }
+  }
+  async function listarClients() {
+    setListandoClientes(true);
+    try {
+      salvarBase();
+      const remotos = await listarClientesFaceApi();
+      setClientesApi(remotos);
+      const atual = await obterClienteFaceApi(projetoId);
+      const atualRemoto = atual && remotos.find((item) => item.client_id === atual.client_id);
+      if (atual && (!atualRemoto || !atualRemoto.ativo)) {
+        await clienteFaceApiRepo.inativar(projetoId, atual.client_id);
+        setCliente(undefined);
+        setClienteSelecionadoId(remotos.find((item) => item.ativo)?.client_id ?? "");
+        setApiKeySelecionada("");
+      } else {
+        setCliente(atual);
+        setClienteSelecionadoId(
+          atual?.client_id ?? remotos.find((item) => item.ativo)?.client_id ?? "",
+        );
+        setApiKeySelecionada(atual?.api_key ?? "");
+      }
+      toast.success(`${remotos.length} client(s) encontrado(s) na API.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível listar os clients.");
+    } finally {
+      setListandoClientes(false);
+    }
+  }
+  async function ativarSelecionado() {
+    if (!projetoId || !clienteSelecionadoId) return;
+    setSalvando(true);
+    try {
+      const local = (await clienteFaceApiRepo.listar(projetoId)).find(
+        (item) => item.client_id === clienteSelecionadoId,
+      );
+      const salvo = await ativarClienteFaceApi(
+        projetoId,
+        clienteSelecionadoId,
+        apiKeySelecionada || local?.api_key || "",
+      );
+      setCliente(salvo);
+      setApiKeySelecionada(salvo.api_key);
+      setScopes(salvo.scopes);
+      salvarConfiguracaoFaceApi({ apiUrl, apiKey: salvo.api_key, adminKey });
+      toast.success(`Client ativo: ${salvo.display_name}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível ativar o client.");
+    } finally {
+      setSalvando(false);
     }
   }
   async function criar() {
@@ -81,6 +143,9 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
       const salvo = await clienteFaceApiRepo.obter(projetoId);
       setCliente(salvo);
       setNovaChave(result.api_key);
+      setClienteSelecionadoId(result.client_id);
+      setApiKeySelecionada(result.api_key);
+      salvarConfiguracaoFaceApi({ apiUrl, apiKey: result.api_key, adminKey });
       toast.success(`${funcionarios.length} funcionário(s) autorizado(s) no novo client.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível criar o client.");
@@ -131,7 +196,10 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
     try {
       await revogarClienteFaceApi(projetoId);
       setCliente(undefined);
+      setClienteSelecionadoId("");
+      setApiKeySelecionada("");
       setNovaChave(null);
+      salvarConfiguracaoFaceApi({ apiUrl, apiKey: "", adminKey });
       toast.success("Client revogado.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível revogar o client.");
@@ -198,6 +266,69 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
           )}
           {testando ? "Testando…" : "Testar conexão"}
         </Button>
+      </div>
+      <div className="space-y-3 rounded-md border bg-background p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="font-medium">Clients registrados na API</p>
+            <p className="text-xs text-muted-foreground">
+              Consulte o estado real, selecione um client ativo e sincronize a configuração deste
+              navegador.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void listarClients()}
+            disabled={listandoClientes || salvando || !adminKey.trim()}
+          >
+            {listandoClientes ? "Consultando…" : "Listar clients na API"}
+          </Button>
+        </div>
+        {clientesApi.length > 0 && (
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+            <div className="space-y-2">
+              <Label htmlFor="face-client-select">Client da API</Label>
+              <select
+                id="face-client-select"
+                value={clienteSelecionadoId}
+                onChange={(event) => {
+                  setClienteSelecionadoId(event.target.value);
+                  setApiKeySelecionada("");
+                }}
+                className="h-10 w-full rounded-md border-2 border-primary/40 bg-background px-3 text-sm font-medium text-foreground outline-none focus:border-primary focus:ring-4 focus:ring-primary/20"
+              >
+                <option value="">Selecione um client</option>
+                {clientesApi.map((item) => (
+                  <option key={item.client_id} value={item.client_id} disabled={!item.ativo}>
+                    {item.display_name} · {item.ativo ? "ATIVO" : "REVOGADO"} · {item.client_id}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="face-selected-api-key">API-key do client selecionado</Label>
+              <Input
+                id="face-selected-api-key"
+                type="password"
+                value={apiKeySelecionada}
+                onChange={(event) => setApiKeySelecionada(event.target.value)}
+                placeholder="Necessária se a chave não estiver salva neste navegador"
+              />
+            </div>
+            <Button
+              type="button"
+              onClick={() => void ativarSelecionado()}
+              disabled={
+                salvando ||
+                !clienteSelecionadoId ||
+                !clientesApi.find((item) => item.client_id === clienteSelecionadoId)?.ativo
+              }
+            >
+              Ativar client selecionado
+            </Button>
+          </div>
+        )}
       </div>
       {cliente ? (
         <div className="space-y-4 rounded-md border border-emerald-300/70 bg-emerald-50/50 p-4">
