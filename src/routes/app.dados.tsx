@@ -351,10 +351,6 @@ function DadosPage() {
       toast.error("A confirmação da nova senha não confere.");
       return;
     }
-    if (estadoNuvem === null) {
-      toast.error("Consulte o estado remoto antes de trocar a senha.");
-      return;
-    }
     let chaveGerada: string | null = null;
     try {
       setSincronizando(true);
@@ -370,13 +366,14 @@ function DadosPage() {
       chaveGerada = resultado.chaveRecuperacao;
       setSenhaNuvem(novaSenha);
       setChaveRecuperacao(chaveGerada);
+      setEstadoNuvem(resultado.estado);
       const snapshot = await criptografarSnapshotProjeto(projetoId, backup, novaSenha);
       const resposta = await enviarProjetoNuvem({
         data: {
           projetoId,
           senha: novaSenha,
           envelope: new TextDecoder().decode(snapshot.bytes),
-          etagAtual: estadoNuvem.etag,
+          etagAtual: resultado.estado.etag,
         },
       });
       setChaveRecuperacaoEntrada("");
