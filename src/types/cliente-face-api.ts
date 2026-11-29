@@ -12,3 +12,13 @@ export interface ClienteFaceApi {
   criado_em: string;
   atualizado_em: string;
 }
+
+/** Resumo retornado pela API administrativa, sem a API-key do client. */
+export interface ClienteFaceApiRemoto {
+  client_id: string;
+  display_name: string;
+  scopes: string[];
+  created_at?: string | null;
+  revoked_at?: string | null;
+  ativo: boolean;
+}
