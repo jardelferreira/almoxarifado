@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, ShieldCheck, Video, VideoOff } from "lucide-react";
 import { toast } from "sonner";
 import { configuracoesRepo } from "@/services/configuracoes-repo";
+import { CadastrarBiometriaFacialDialog } from "./CadastrarBiometriaFacialDialog";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -47,6 +48,8 @@ export function ValidarFacialTransacaoDialog({
   const [cameraAtiva, setCameraAtiva] = useState<string | null>(null);
   const [cameraCarregando, setCameraCarregando] = useState(false);
   const [erroCamera, setErroCamera] = useState<string | null>(null);
+  const [cadastro, setCadastro] = useState<{ id: string; nome: string } | null>(null);
+  const [cadastrados, setCadastrados] = useState<Set<string>>(new Set());
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -62,13 +65,18 @@ export function ValidarFacialTransacaoDialog({
       pararCamera();
       setArquivos({});
       setResultados({});
+      setCadastrados(new Set());
+      const faltante = requisitos.find((requisito) => !requisito.possui_validacao);
+      setCadastro(faltante ? { id: faltante.funcionario_id, nome: faltante.funcionario_nome } : null);
       setErroCamera(null);
       if (movimento) {
         void configuracoesRepo.obter(movimento.projeto_id).then((configuracao) => {
           setLimiar(Math.min(1, Math.max(0, configuracao.seguranca.limiar_reconhecimento_facial)));
         });
       }
-      const primeiroRequisito = requisitos[0];
+      const primeiroRequisito = faltante
+        ? undefined
+        : requisitos.find((requisito) => possuiBiometria(requisito, cadastrados));
       if (primeiroRequisito) {
         window.setTimeout(() => void abrirCamera(chave(primeiroRequisito)), 120);
       }
@@ -149,7 +157,9 @@ export function ValidarFacialTransacaoDialog({
       return proximo;
     });
     pararCamera();
-    const proximo = requisitos.find((requisito) => !arquivosAtualizados[chave(requisito)]);
+    const proximo = requisitos.find(
+      (requisito) => possuiBiometria(requisito, cadastrados) && !arquivosAtualizados[chave(requisito)],
+    );
     if (proximo) {
       window.setTimeout(() => void abrirCamera(chave(proximo)), 120);
     } else {
@@ -159,6 +169,10 @@ export function ValidarFacialTransacaoDialog({
 
   async function confirmar() {
     if (!movimento) return;
+    if (requisitos.some((requisito) => !possuiBiometria(requisito, cadastrados))) {
+      toast.error("Cadastre a biometria facial de todos os funcionários antes de continuar.");
+      return;
+    }
     if (requisitos.some((requisito) => !arquivos[chave(requisito)])) {
       toast.error("Capture uma imagem para cada funcionário envolvido.");
       return;
@@ -246,6 +260,7 @@ export function ValidarFacialTransacaoDialog({
           {requisitos.map((requisito) => {
             const id = chave(requisito);
             const resultado = resultados[id];
+            const possui = possuiBiometria(requisito, cadastrados);
             return (
               <div key={id} className="space-y-3 rounded-lg border bg-muted/20 p-3">
                 <div className="flex items-center gap-2 font-medium">
@@ -255,7 +270,18 @@ export function ValidarFacialTransacaoDialog({
                     ({requisito.papel === "ORIGEM" ? "origem" : "destino"})
                   </span>
                 </div>
-                {cameraAtiva === id ? (
+                {!possui ? (
+                  <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                    <p>Este funcionário ainda não possui biometria facial cadastrada.</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setCadastro({ id: requisito.funcionario_id, nome: requisito.funcionario_nome })}
+                    >
+                      Cadastrar biometria
+                    </Button>
+                  </div>
+                ) : cameraAtiva === id ? (
                   <div className="space-y-2 rounded-md border bg-black p-2">
                     <video
                       ref={videoRef}
@@ -343,17 +369,31 @@ export function ValidarFacialTransacaoDialog({
             type="button"
             onClick={() => void confirmar()}
             disabled={
-              validando || salvando || requisitos.some((requisito) => !arquivos[chave(requisito)])
+              validando || salvando || requisitos.some((requisito) => !possuiBiometria(requisito, cadastrados) || !arquivos[chave(requisito)])
             }
           >
             {validando || salvando ? "Verificando…" : "Verificar biometria"}
           </Button>
         </DialogFooter>
       </DialogContent>
+      <CadastrarBiometriaFacialDialog
+        projetoId={movimento?.projeto_id ?? ""}
+        funcionario={cadastro}
+        open={Boolean(cadastro)}
+        onOpenChange={(value) => !value && setCadastro(null)}
+        onConcluido={() => {
+          if (cadastro) setCadastrados((atual) => new Set(atual).add(cadastro.id));
+          setCadastro(null);
+        }}
+      />
     </Dialog>
   );
 }
 
 function chave(requisito: RequisitoValidacaoTransacao): string {
   return `${requisito.funcionario_id}:${requisito.papel}`;
+}
+
+function possuiBiometria(requisito: RequisitoValidacaoTransacao, cadastrados: Set<string>): boolean {
+  return requisito.possui_validacao || cadastrados.has(requisito.funcionario_id);
 }

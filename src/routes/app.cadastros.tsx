@@ -17,6 +17,8 @@ import {
   ChevronRight,
   Filter,
   Fingerprint,
+  ShieldCheck,
+  KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -52,6 +54,7 @@ import { num } from "@/utils/format";
 import type { Categoria, Empresa, Equipe, Funcionario, Local, Produto, Unidade } from "@/types";
 import { obterMetodoValidacaoTransacao } from "@/services/equipamentos/validacao-transacoes";
 import { CadastrarBiometriaFacialDialog } from "@/components/equipamentos/CadastrarBiometriaFacialDialog";
+import { CadastrarPinValidacaoDialog } from "@/components/equipamentos/CadastrarPinValidacaoDialog";
 import { sincronizarFuncionarioComClienteFaceApi } from "@/lib/face-api-client";
 
 export const Route = createFileRoute("/app/cadastros")({
@@ -94,18 +97,24 @@ function CadastrosPage() {
     null,
   );
   const [reconhecimentoFacialAtivo, setReconhecimentoFacialAtivo] = useState(false);
+  const [metodoValidacao, setMetodoValidacao] = useState<"PIN" | "FACIAL" | null>(null);
   const [funcionarioBiometria, setFuncionarioBiometria] = useState<Funcionario | null>(null);
+  const [funcionarioPin, setFuncionarioPin] = useState<Funcionario | null>(null);
 
   useEffect(() => {
     let ativo = true;
     if (!projetoId) {
       setReconhecimentoFacialAtivo(false);
+      setMetodoValidacao(null);
       return () => {
         ativo = false;
       };
     }
     void obterMetodoValidacaoTransacao(projetoId).then((metodo) => {
-      if (ativo) setReconhecimentoFacialAtivo(metodo === "FACIAL");
+      if (ativo) {
+        setMetodoValidacao(metodo === "PIN" || metodo === "FACIAL" ? metodo : null);
+        setReconhecimentoFacialAtivo(metodo === "FACIAL");
+      }
     });
     return () => {
       ativo = false;
@@ -555,6 +564,7 @@ function CadastrosPage() {
                           <TableHead>Empresa</TableHead>
                           <TableHead>Encarregado</TableHead>
                           <TableHead>Equipe raiz</TableHead>
+                          <TableHead>Validação</TableHead>
                         </>
                       )}
                       {aba === "locais" && <TableHead>Local pai</TableHead>}
@@ -648,6 +658,31 @@ function CadastrosPage() {
                           <TableCell>{nomeDe(dados.empresas, f.empresa_id)}</TableCell>
                           <TableCell>{nomeDe(dados.funcionarios, f.encarregado_id)}</TableCell>
                           <TableCell>{nomeDe(dados.equipes, f.equipe_raiz_id)}</TableCell>
+                          <TableCell>
+                            {metodoValidacao === "PIN" ? (
+                              f.pin_hash && f.pin_salt && f.pin_iteracoes ? (
+                                <Badge className="border-emerald-300 bg-emerald-50 text-emerald-800" variant="outline">
+                                  <ShieldCheck className="mr-1 size-3" /> PIN cadastrado
+                                </Badge>
+                              ) : (
+                                <Button type="button" size="sm" variant="outline" className="border-amber-400 text-amber-900" onClick={() => setFuncionarioPin(f)}>
+                                  <KeyRound className="mr-1 size-3.5" /> Cadastrar PIN
+                                </Button>
+                              )
+                            ) : metodoValidacao === "FACIAL" ? (
+                              f.biometria_facial_cadastrada ? (
+                                <Badge className="border-emerald-300 bg-emerald-50 text-emerald-800" variant="outline">
+                                  <ShieldCheck className="mr-1 size-3" /> Facial cadastrada
+                                </Badge>
+                              ) : (
+                                <Button type="button" size="sm" variant="outline" className="border-amber-400 text-amber-900" onClick={() => setFuncionarioBiometria(f)}>
+                                  <Fingerprint className="mr-1 size-3.5" /> Cadastrar facial
+                                </Button>
+                              )
+                            ) : (
+                              <span className="text-sm text-foreground">Não exigida</span>
+                            )}
+                          </TableCell>
                           <Acoes
                             ativo={f.status === "ATIVO"}
                             onToggle={() => toggleAtivo("funcionarios", f, "status")}
@@ -1173,6 +1208,13 @@ function CadastrosPage() {
         open={Boolean(funcionarioBiometria)}
         onOpenChange={(open) => {
           if (!open) setFuncionarioBiometria(null);
+        }}
+      />
+      <CadastrarPinValidacaoDialog
+        funcionario={funcionarioPin}
+        open={Boolean(funcionarioPin)}
+        onOpenChange={(open) => {
+          if (!open) setFuncionarioPin(null);
         }}
       />
     </div>
