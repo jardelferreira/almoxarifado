@@ -624,10 +624,6 @@ export function PainelApropriacoesPage() {
           <h1 className="mt-1 font-display text-3xl font-bold tracking-tight lg:text-4xl">
             Painel de apropriações
           </h1>
-          <p className="mt-2 max-w-3xl text-base text-muted-foreground lg:text-lg">
-            Atenda o funcionário, confira os equipamentos em seu nome e registre apropriações ou
-            devoluções.
-          </p>
         </div>
         <Badge variant="outline" className="w-fit shrink-0">
           Atendimento operacional
@@ -667,22 +663,29 @@ export function PainelApropriacoesPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4 p-4">
-            <Combobox
-              opcoes={dados.funcionarios.map((item) => ({
-                value: item.id,
-                label: item.nome,
-                hint: [
-                  item.matricula && `Matrícula: ${item.matricula}`,
-                  item.cpf && `CPF: ${formatarCpf(item.cpf)}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
-              }))}
-              value={funcionarioId}
-              onChange={setFuncionarioId}
-              placeholder="Pesquisar funcionário…"
-              vazio="Nenhum funcionário ativo encontrado."
-            />
+            <div className="space-y-2">
+              <Label className="text-base font-bold text-foreground">Funcionário atendido</Label>
+              <p className="text-sm text-muted-foreground">
+                Pesquise por nome, CPF ou matrícula para iniciar o atendimento.
+              </p>
+              <Combobox
+                className="h-14 border-2 border-primary/65 bg-background text-base font-semibold text-foreground shadow-md ring-2 ring-primary/10 hover:border-primary focus-visible:ring-4 focus-visible:ring-primary/25"
+                opcoes={dados.funcionarios.map((item) => ({
+                  value: item.id,
+                  label: item.nome,
+                  hint: [
+                    item.matricula && `Matrícula: ${item.matricula}`,
+                    item.cpf && `CPF: ${formatarCpf(item.cpf)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                }))}
+                value={funcionarioId}
+                onChange={setFuncionarioId}
+                placeholder="Pesquisar funcionário…"
+                vazio="Nenhum funcionário ativo encontrado."
+              />
+            </div>
             {funcionario && (
               <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-4">
                 <div>
@@ -1227,7 +1230,7 @@ export function PainelApropriacoesPage() {
                     </Badge>
                   </div>
                   <Combobox
-                    className="h-12 border-primary/40 bg-background text-base font-semibold text-foreground shadow-sm data-[placeholder]:text-muted-foreground"
+                    className="h-12 border-2 border-primary/60 bg-background text-base font-semibold text-foreground shadow-md ring-2 ring-primary/10 hover:border-primary focus-visible:ring-4 focus-visible:ring-primary/25 data-[placeholder]:text-muted-foreground"
                     opcoes={dados.disponiveis.map((item) => ({
                       value: item.estoque.id,
                       label: `${item.equipamento.nome} · ${origemEquipamento(item.estoque, dados.equipes, dados.empresas).equipe} · disponível: ${item.disponivel}`,
