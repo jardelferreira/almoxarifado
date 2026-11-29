@@ -6,6 +6,8 @@ export interface PainelFuncionarioEquipamento {
   modelo?: string | null;
   identificacao: string;
   quantidade: number;
+  equipe_proprietaria?: string | null;
+  proprietario?: string | null;
 }
 
 export interface PainelFuncionarioMaterial {
@@ -38,6 +40,8 @@ export interface PainelFuncionarioDados {
 
 export interface RegistroPublicacaoFuncionario {
   cpf_hash: string;
+  /** Assinatura estável dos equipamentos e materiais da ficha, sem o timestamp da publicação. */
+  conteudo_hash?: string;
   pin_hash?: string | null;
   pin_salt?: string | null;
   pin_iteracoes?: number | null;
