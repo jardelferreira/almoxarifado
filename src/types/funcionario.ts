@@ -20,4 +20,6 @@ export interface Funcionario {
   pin_hash?: string | null | undefined;
   pin_salt?: string | null | undefined;
   pin_iteracoes?: number | null | undefined;
+  /** Indica que existe um template facial cadastrado para este subject na Face API. */
+  biometria_facial_cadastrada?: boolean | null | undefined;
 }
