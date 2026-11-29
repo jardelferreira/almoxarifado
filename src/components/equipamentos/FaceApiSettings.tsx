@@ -1,159 +1,213 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Copy, KeyRound, ShieldCheck, Wifi, WifiOff } from "lucide-react";
+import { CheckCircle2, KeyRound, Plus, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
+import { useProjetoAtivoId } from "@/hooks/useAppData";
+import { getDB } from "@/db/db";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { clienteFaceApiRepo } from "@/services/cliente-face-api-repo";
-import { getDB } from "@/db/db";
 import {
-  FACE_API_SCOPES,
-  obterClienteFaceApi,
   obterConfiguracaoFaceApi,
   salvarConfiguracaoFaceApi,
   testarConexaoFaceApi,
-  criarClienteFaceApi,
   atualizarEscoposClienteFaceApi,
-  rotacionarClienteFaceApi,
+  criarClienteFaceApi,
+  FACE_API_SCOPES,
+  listarClientesFaceApi,
   revogarClienteFaceApi,
+  rotacionarClienteFaceApi,
+  autorizarSubjectsFaceApi,
+  type FaceApiClient,
 } from "@/lib/face-api-client";
-import type { ClienteFaceApi } from "@/types";
 
-const labels: Record<string, string> = {
-  "capture:validate": "Validar imagem",
-  "face:compare": "Comparar rosto",
-  "template:read": "Ler biometria",
-  "template:verify": "Verificar biometria",
-  "template:enroll": "Cadastrar biometria",
-  "template:delete": "Excluir biometria",
-};
-
-export function FaceApiSettings({ projetoId }: { projetoId: string }) {
+export function FaceApiSettings() {
+  const [projetoId] = useProjetoAtivoId();
   const [apiUrl, setApiUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [clientId, setClientId] = useState("");
   const [adminKey, setAdminKey] = useState("");
-  const [displayName, setDisplayName] = useState("PWA Almoxarifado");
-  const [scopes, setScopes] = useState<string[]>([...FACE_API_SCOPES]);
-  const [cliente, setCliente] = useState<ClienteFaceApi | undefined>();
+  const [authorizedSubjectIds, setAuthorizedSubjectIds] = useState("");
   const [testando, setTestando] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-  const [novaChave, setNovaChave] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [clientes, setClientes] = useState<FaceApiClient[]>([]);
+  const [credenciais, setCredenciais] = useState<Array<FaceApiClient & { apiKey: string }>>([]);
+  const [carregandoClientes, setCarregandoClientes] = useState(false);
+  const [nomeNovoCliente, setNomeNovoCliente] = useState("");
+  const [escoposNovoCliente, setEscoposNovoCliente] = useState<string[]>([
+    "capture:validate",
+    "template:read",
+    "template:verify",
+    "template:enroll",
+  ]);
+  const [clienteEditando, setClienteEditando] = useState<string | null>(null);
+  const [escoposEditando, setEscoposEditando] = useState<string[]>([]);
+  const [chaveGerada, setChaveGerada] = useState<string | null>(null);
+
   useEffect(() => {
-    const cfg = obterConfiguracaoFaceApi();
-    setApiUrl(cfg.apiUrl);
-    setAdminKey(cfg.adminKey);
-    if (projetoId) void obterClienteFaceApi(projetoId).then(setCliente);
+    if (!projetoId) return;
+    void obterConfiguracaoFaceApi(projetoId).then((configuracao) => {
+    setApiUrl(configuracao.apiUrl);
+    setApiKey(configuracao.apiKey);
+    setClientId(configuracao.clientId);
+    setAdminKey(configuracao.adminKey);
+    setAuthorizedSubjectIds(configuracao.authorizedSubjectIds.join("\n"));
+      setCredenciais(configuracao.clients);
+      setClientes(configuracao.clients);
+    });
   }, [projetoId]);
-  const salvarBase = () =>
-    salvarConfiguracaoFaceApi({ apiUrl, apiKey: cliente?.api_key ?? "", adminKey });
+
+  function configuracaoAtual() {
+    return {
+      projetoId: projetoId ?? "",
+      apiUrl,
+      apiKey,
+      clientId,
+      adminKey,
+      clients: credenciais,
+      authorizedSubjectIds: authorizedSubjectIds
+        .split(/\r?\n|,/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    };
+  }
+
+  async function salvar() {
+    try {
+      if (!projetoId) throw new Error("Selecione um projeto antes de salvar.");
+      await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
+      setStatus("Configuração salva no projeto. A chave administrativa permanece local.");
+      toast.success("Configuração da API facial salva no projeto.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível salvar a configuração.",
+      );
+    }
+  }
+
   async function testar() {
     setTestando(true);
+    setStatus("Consultando /health…");
     try {
-      salvarBase();
-      const result = await testarConexaoFaceApi();
+      if (!projetoId) throw new Error("Selecione um projeto antes de testar.");
+      await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
+      const resposta = await testarConexaoFaceApi(projetoId);
       setStatus(
-        `API disponível${typeof result.service === "string" ? `: ${result.service}` : "."}`,
+        `API disponível${typeof resposta.service === "string" ? `: ${resposta.service}` : "."}`,
       );
       toast.success("Conexão com a API facial estabelecida.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Falha ao conectar.");
+      setStatus(error instanceof Error ? error.message : "Não foi possível conectar à API facial.");
       toast.error("Falha ao testar a API facial.");
     } finally {
       setTestando(false);
     }
   }
-  async function criar() {
-    if (!projetoId) return;
-    setSalvando(true);
+
+  async function carregarClientes() {
+    setCarregandoClientes(true);
     try {
-      salvarBase();
-      const funcionarios = await getDB()
-        .funcionarios.where("projeto_id")
-        .equals(projetoId)
-        .toArray();
-      const result = await criarClienteFaceApi(
-        projetoId,
-        displayName,
-        scopes,
-        funcionarios.map((f) => f.id),
-      );
-      const salvo = await clienteFaceApiRepo.obter(projetoId);
-      setCliente(salvo);
-      setNovaChave(result.api_key);
-      toast.success(`${funcionarios.length} funcionário(s) autorizado(s) no novo client.`);
+      if (!projetoId) throw new Error("Selecione um projeto antes de listar clientes.");
+      await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
+      const apiClientes = await listarClientesFaceApi(projetoId);
+      const conhecidos = credenciais.filter((item) => apiClientes.some((cliente) => cliente.clientId === item.clientId));
+      setClientes(apiClientes.filter((cliente) => conhecidos.some((item) => item.clientId === cliente.clientId)));
+      setCredenciais(conhecidos.map((item) => ({ ...item, ...(apiClientes.find((cliente) => cliente.clientId === item.clientId) ?? {}) })));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível criar o client.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível listar os clientes.");
     } finally {
-      setSalvando(false);
+      setCarregandoClientes(false);
     }
   }
-  async function atualizarEscopos() {
-    if (!projetoId) return;
-    setSalvando(true);
+
+  async function criarCliente() {
     try {
-      salvarBase();
-      const salvo = await atualizarEscoposClienteFaceApi(projetoId, scopes);
-      setCliente(salvo);
-      toast.success("Escopos atualizados.");
+      if (!projetoId) throw new Error("Selecione um projeto antes de criar o cliente.");
+      await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
+      const cliente = await criarClienteFaceApi(projetoId, nomeNovoCliente, escoposNovoCliente);
+      setClientId(cliente.clientId);
+      setApiKey(cliente.apiKey);
+      const novasCredenciais = [...credenciais, cliente];
+      setCredenciais(novasCredenciais);
+      setClientes((atuais) => [...atuais, cliente]);
+      await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clientId: cliente.clientId, apiKey: cliente.apiKey, clients: novasCredenciais });
+      const funcionarios = await getDB().funcionarios.where("projeto_id").equals(projetoId).toArray();
+      await autorizarSubjectsFaceApi(projetoId, funcionarios.map((funcionario) => funcionario.id));
+      const subjects = funcionarios.map((funcionario) => funcionario.id);
+      setAuthorizedSubjectIds(subjects.join("\n"));
+      await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clientId: cliente.clientId, apiKey: cliente.apiKey, clients: novasCredenciais, authorizedSubjectIds: subjects });
+      setNomeNovoCliente("");
+      setChaveGerada(cliente.apiKey);
+      toast.success("Cliente criado. Guarde a chave exibida agora.");
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Não foi possível atualizar os escopos.",
-      );
-    } finally {
-      setSalvando(false);
+      toast.error(error instanceof Error ? error.message : "Não foi possível criar o cliente.");
     }
   }
-  async function rotacionar() {
-    if (!projetoId || !window.confirm("Rotacionar a chave? A chave atual deixará de funcionar."))
-      return;
-    setSalvando(true);
+
+  async function salvarEscoposCliente(clientId: string) {
     try {
-      const key = await rotacionarClienteFaceApi(projetoId);
-      setCliente(await clienteFaceApiRepo.obter(projetoId));
-      setNovaChave(key);
-      toast.success("Chave rotacionada. Guarde a nova chave exibida.");
+      if (!projetoId) throw new Error("Selecione um projeto antes de atualizar o cliente.");
+      await atualizarEscoposClienteFaceApi(projetoId, clientId, escoposEditando);
+      setClienteEditando(null);
+      toast.success("Escopos do cliente atualizados.");
+      await carregarClientes();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar os escopos.");
+    }
+  }
+
+  async function rotacionarCliente(clientId: string) {
+    if (!window.confirm("Rotacionar a chave? A chave anterior será invalidada imediatamente.")) return;
+    try {
+      if (!projetoId) throw new Error("Selecione um projeto antes de rotacionar o cliente.");
+      const novaChave = await rotacionarClienteFaceApi(projetoId, clientId);
+      setChaveGerada(novaChave);
+      if (clientId === (await obterConfiguracaoFaceApi(projetoId)).clientId) {
+        setApiKey(novaChave);
+      }
+      const novasCredenciais = credenciais.map((item) => item.clientId === clientId ? { ...item, apiKey: novaChave } : item);
+      setCredenciais(novasCredenciais);
+      await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clients: novasCredenciais, apiKey: clientId === clientId ? novaChave : apiKey });
+      toast.success("Chave rotacionada. Guarde a nova chave agora.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível rotacionar a chave.");
-    } finally {
-      setSalvando(false);
     }
   }
-  async function revogar() {
-    if (
-      !projetoId ||
-      !window.confirm(
-        "Revogar este client? As operações faciais deste projeto deixarão de funcionar.",
-      )
-    )
-      return;
-    setSalvando(true);
+
+  async function revogarCliente(clientId: string) {
+    if (!window.confirm("Revogar este cliente? As integrações que usam a chave deixarão de funcionar.")) return;
     try {
-      await revogarClienteFaceApi(projetoId);
-      setCliente(undefined);
-      setNovaChave(null);
-      toast.success("Client revogado.");
+      if (!projetoId) throw new Error("Selecione um projeto antes de revogar o cliente.");
+      await revogarClienteFaceApi(projetoId, clientId);
+      setClientes((atuais) => atuais.map((item) => item.clientId === clientId ? { ...item, revoked: true } : item));
+      const novasCredenciais = credenciais.map((item) => item.clientId === clientId ? { ...item, revoked: true } : item);
+      const proximo = novasCredenciais.find((item) => !item.revoked);
+      setCredenciais(novasCredenciais);
+      if (proximo) { setClientId(proximo.clientId); setApiKey(proximo.apiKey); }
+      await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clients: novasCredenciais, clientId: proximo?.clientId ?? "", apiKey: proximo?.apiKey ?? "" });
+      toast.success("Cliente revogado.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível revogar o client.");
-    } finally {
-      setSalvando(false);
+      toast.error(error instanceof Error ? error.message : "Não foi possível revogar o cliente.");
     }
   }
-  function copiar() {
-    if (novaChave) {
-      void navigator.clipboard.writeText(novaChave);
-      toast.success("API-key copiada.");
-    }
+
+  function alternarEscopo(setter: (value: string[]) => void, atuais: string[], escopo: string) {
+    setter(atuais.includes(escopo) ? atuais.filter((item) => item !== escopo) : [...atuais, escopo]);
   }
+
   return (
-    <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
+    <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
       <div className="flex items-start gap-3">
-        <ShieldCheck className="mt-0.5 size-5 text-primary" />
+        {status?.startsWith("API disponível") ? (
+          <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" aria-hidden="true" />
+        ) : (
+          <Wifi className="mt-0.5 size-5 text-primary" aria-hidden="true" />
+        )}
         <div>
-          <p className="font-medium">Client facial deste projeto</p>
+          <p className="font-medium">Conexão com a Face Verification API</p>
           <p className="text-xs leading-5 text-muted-foreground">
-            Existe apenas um client por projeto. A X-Admin-Key administra o client; a API-key
-            armazenada localmente executa as operações faciais.
+            A URL, os clients e as chaves de cliente pertencem ao projeto e acompanham o snapshot.
+            A X-Admin-Key permanece somente neste navegador.
           </p>
         </div>
       </div>
@@ -162,9 +216,61 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
           <Label htmlFor="face-api-url">URL base da API</Label>
           <Input
             id="face-api-url"
+            type="url"
             value={apiUrl}
-            onChange={(e) => setApiUrl(e.target.value)}
+            onChange={(event) => setApiUrl(event.target.value)}
             placeholder="http://127.0.0.1:8767"
+            autoComplete="url"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="face-client-select">Client ativo para este projeto</Label>
+          <select
+            id="face-client-select"
+            value={clientId}
+            onChange={(event) => {
+              const cliente = credenciais.find((item) => item.clientId === event.target.value);
+              setClientId(event.target.value);
+              setApiKey(cliente?.apiKey ?? "");
+            }}
+            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="">Selecione um client salvo no projeto</option>
+            {credenciais.map((cliente) => (
+              <option key={cliente.clientId} value={cliente.clientId} disabled={cliente.revoked}>
+                {cliente.displayName} — {cliente.clientId}{cliente.revoked ? " (revogado)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="face-api-key">Chave da API</Label>
+          <Input
+            id="face-api-key"
+            type="password"
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            placeholder="X-API-Key"
+            autoComplete="off"
+          />
+        </div>
+      </div>
+      <div className="rounded-md border border-amber-300/70 bg-amber-50/70 p-3 text-xs leading-5 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">
+        <p className="font-semibold">Autorização automática de funcionários</p>
+        <p className="mt-1">
+          Informe o client_id e a X-Admin-Key para o PWA autorizar automaticamente o UUID do
+          funcionário antes do cadastro facial. Esses dados ficam somente neste navegador.
+        </p>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="face-client-id">Client ID</Label>
+          <Input
+            id="face-client-id"
+            value={clientId}
+            onChange={(event) => setClientId(event.target.value)}
+            placeholder="ID retornado ao criar o cliente"
+            autoComplete="off"
           />
         </div>
         <div className="space-y-2">
@@ -173,22 +279,28 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
             id="face-admin-key"
             type="password"
             value={adminKey}
-            onChange={(e) => setAdminKey(e.target.value)}
-            placeholder="Chave administrativa"
+            onChange={(event) => setAdminKey(event.target.value)}
+            placeholder="Chave administrativa da API"
+            autoComplete="off"
           />
         </div>
       </div>
+      <div className="space-y-2">
+        <Label htmlFor="face-authorized-subjects">Subject IDs já autorizados</Label>
+        <textarea
+          id="face-authorized-subjects"
+          value={authorizedSubjectIds}
+          onChange={(event) => setAuthorizedSubjectIds(event.target.value)}
+          placeholder="Um UUID por linha"
+          className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+        />
+        <p className="text-xs text-muted-foreground">
+          A lista é enviada completa porque a API substitui os vínculos anteriores.
+        </p>
+      </div>
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            salvarBase();
-            toast.success("Configuração salva neste navegador.");
-          }}
-          disabled={salvando}
-        >
-          Salvar configuração
+        <Button type="button" variant="outline" onClick={salvar} disabled={testando}>
+          Salvar neste navegador
         </Button>
         <Button type="button" onClick={() => void testar()} disabled={testando}>
           {testando ? (
@@ -199,99 +311,38 @@ export function FaceApiSettings({ projetoId }: { projetoId: string }) {
           {testando ? "Testando…" : "Testar conexão"}
         </Button>
       </div>
-      {cliente ? (
-        <div className="space-y-4 rounded-md border border-emerald-300/70 bg-emerald-50/50 p-4">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-emerald-600" />
-            <strong>Client ativo: {cliente.display_name}</strong>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Client ID: <code>{cliente.client_id}</code>. Funcionários novos são autorizados
-            automaticamente.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {FACE_API_SCOPES.map((scope) => (
-              <label key={scope} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={scopes.includes(scope)}
-                  onCheckedChange={(checked) =>
-                    setScopes((current) =>
-                      checked
-                        ? [...new Set([...current, scope])]
-                        : current.filter((item) => item !== scope),
-                    )
-                  }
-                />
-                {labels[scope]}
-              </label>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void atualizarEscopos()} disabled={salvando}>
-              Atualizar escopos
-            </Button>
-            <Button variant="outline" onClick={() => void rotacionar()} disabled={salvando}>
-              <KeyRound className="mr-2 size-4" />
-              Rotacionar chave
-            </Button>
-            <Button variant="destructive" onClick={() => void revogar()} disabled={salvando}>
-              Revogar client
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3 rounded-md border border-amber-300/70 bg-amber-50/60 p-4">
-          <div>
-            <Label htmlFor="face-client-name">Nome do client</Label>
-            <Input
-              id="face-client-name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="PWA Almoxarifado"
-            />
-          </div>
-          <p className="text-sm text-amber-950 dark:text-amber-100">
-            Ao criar, todos os funcionários atuais serão autorizados na API. Os seis escopos ficam
-            marcados por padrão.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {FACE_API_SCOPES.map((scope) => (
-              <label key={scope} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={scopes.includes(scope)}
-                  onCheckedChange={(checked) =>
-                    setScopes((current) =>
-                      checked
-                        ? [...new Set([...current, scope])]
-                        : current.filter((item) => item !== scope),
-                    )
-                  }
-                />
-                {labels[scope]}
-              </label>
-            ))}
-          </div>
-          <Button onClick={() => void criar()} disabled={salvando || !adminKey.trim()}>
-            Criar client e autorizar funcionários
-          </Button>
-        </div>
-      )}
-      {novaChave && (
-        <div className="rounded-md border border-sky-300 bg-sky-50 p-3 text-sm">
-          <strong>Guarde esta API-key — ela só é exibida uma vez.</strong>
-          <div className="mt-2 flex gap-2">
-            <Input readOnly value={novaChave} />
-            <Button variant="outline" size="icon" onClick={copiar} aria-label="Copiar API-key">
-              <Copy className="size-4" />
-            </Button>
-          </div>
-        </div>
-      )}
       {status && (
-        <p className="text-xs text-muted-foreground" aria-live="polite">
+        <p className="text-xs leading-5 text-muted-foreground" aria-live="polite">
           {status}
         </p>
       )}
+      <div className="space-y-4 rounded-md border bg-background p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-2 font-medium"><KeyRound className="size-4" /> Clientes da API facial</p>
+            <p className="text-xs leading-5 text-muted-foreground">Crie e administre clientes usando a X-Admin-Key. A chave aparece somente na criação ou rotação.</p>
+          </div>
+          <Button type="button" variant="outline" onClick={() => void carregarClientes()} disabled={carregandoClientes}>
+            <RefreshCw className={carregandoClientes ? "mr-2 size-4 animate-spin" : "mr-2 size-4"} />
+            {carregandoClientes ? "Carregando…" : "Listar clientes"}
+          </Button>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-[1fr_auto]">
+          <Input value={nomeNovoCliente} onChange={(event) => setNomeNovoCliente(event.target.value)} placeholder="Nome do novo cliente, ex.: PWA Almoxarifado" />
+          <Button type="button" onClick={() => void criarCliente()} disabled={!nomeNovoCliente.trim()}><Plus className="mr-2 size-4" />Criar cliente</Button>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
+          {FACE_API_SCOPES.map((escopo) => <label key={escopo} className="flex items-center gap-2"><input type="checkbox" checked={escoposNovoCliente.includes(escopo)} onChange={() => alternarEscopo(setEscoposNovoCliente, escoposNovoCliente, escopo)} />{escopo}</label>)}
+        </div>
+        {chaveGerada && <div className="rounded-md border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950 dark:bg-emerald-950/20 dark:text-emerald-100"><p className="font-semibold">Chave exibida uma única vez</p><code className="mt-1 block break-all select-all">{chaveGerada}</code></div>}
+        <div className="space-y-3">
+          {clientes.map((cliente) => <div key={cliente.clientId} className="rounded-md border p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-medium">{cliente.displayName}</p><p className="text-xs text-muted-foreground">{cliente.clientId} · {cliente.revoked ? "Revogado" : "Ativo"}</p></div><div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => void rotacionarCliente(cliente.clientId)} disabled={cliente.revoked}><RotateCcw className="mr-1 size-3.5" />Rotacionar</Button><Button type="button" size="sm" variant="outline" className="text-destructive" onClick={() => void revogarCliente(cliente.clientId)} disabled={cliente.revoked}><Trash2 className="mr-1 size-3.5" />Revogar</Button></div></div>
+            {clienteEditando === cliente.clientId ? <div className="mt-3 space-y-2"><div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">{FACE_API_SCOPES.map((escopo) => <label key={escopo} className="flex items-center gap-2"><input type="checkbox" checked={escoposEditando.includes(escopo)} onChange={() => alternarEscopo(setEscoposEditando, escoposEditando, escopo)} />{escopo}</label>)}</div><div className="flex gap-2"><Button type="button" size="sm" onClick={() => void salvarEscoposCliente(cliente.clientId)}>Salvar escopos</Button><Button type="button" size="sm" variant="ghost" onClick={() => setClienteEditando(null)}>Cancelar</Button></div></div> : <button type="button" className="mt-2 text-left text-xs text-muted-foreground underline" onClick={() => { setClienteEditando(cliente.clientId); setEscoposEditando(cliente.scopes); }}>Editar escopos: {cliente.scopes.join(", ") || "nenhum"}</button>}
+          </div>)}
+          {!clientes.length && <p className="text-xs text-muted-foreground">Nenhum cliente carregado. Informe a X-Admin-Key e clique em “Listar clientes”.</p>}
+        </div>
+      </div>
     </div>
   );
 }
