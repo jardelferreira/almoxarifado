@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   Box,
+  Check,
+  ChevronsUpDown,
   Eye,
   ClipboardList,
   Warehouse,
@@ -22,17 +24,25 @@ import {
   ChevronDown,
   DollarSign,
   FileText,
+  FileSpreadsheet,
+  Printer,
   Link2,
   Unlink2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import * as XLSX from "xlsx";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Combobox } from "@/components/common/Combobox";
 import {
   Dialog,
@@ -209,6 +219,78 @@ function estoqueFormularioInicial(equipamentoId = ""): EstoqueFormulario {
   };
 }
 
+function FiltroMultiplo({
+  label,
+  opcoes,
+  selecionados,
+  onChange,
+}: {
+  label: string;
+  opcoes: Array<{ value: string; label: string }>;
+  selecionados: string[];
+  onChange: (valores: string[]) => void;
+}) {
+  const alternar = (valor: string) => {
+    onChange(
+      selecionados.includes(valor)
+        ? selecionados.filter((item) => item !== valor)
+        : [...selecionados, valor],
+    );
+  };
+
+  const resumo = selecionados.length === 0
+    ? "Todos"
+    : selecionados.length === 1
+      ? opcoes.find((item) => item.value === selecionados[0])?.label ?? "1 selecionado"
+      : `${selecionados.length} selecionados`;
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" className="h-10 min-w-[170px] justify-between gap-2 bg-background">
+          <span className="truncate text-left">{label}: {resumo}</span>
+          {selecionados.length > 0 ? (
+            <Badge variant="secondary" className="shrink-0 px-1.5">{selecionados.length}</Badge>
+          ) : (
+            <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+          )}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[min(300px,calc(100vw-2rem))] p-2">
+        <div className="flex items-center justify-between border-b px-2 pb-2">
+          <span className="text-sm font-semibold">{label}</span>
+          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => onChange([])} disabled={selecionados.length === 0}>
+            Limpar
+          </Button>
+        </div>
+        <div className="mt-2 max-h-64 space-y-1 overflow-y-auto">
+          {opcoes.length === 0 ? <p className="px-2 py-3 text-sm text-muted-foreground">Nenhum item presente nos dados exibidos.</p> : opcoes.map((opcao) => {
+            const marcado = selecionados.includes(opcao.value);
+            return (
+              <button key={opcao.value} type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted" onClick={() => alternar(opcao.value)}>
+                <span className={`flex size-4 shrink-0 items-center justify-center rounded-sm border ${marcado ? "border-primary bg-primary text-primary-foreground" : "border-input"}`}>
+                  {marcado && <Check className="size-3" />}
+                </span>
+                <span className="min-w-0 flex-1 break-words">{opcao.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function escaparHtmlEquipamentos(valor: unknown): string {
+  return String(valor ?? "—")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;")
+    .replaceAll("\n", "<br />");
+}
+
 function EquipamentosPage() {
   const [projetoId] = useProjetoAtivoId();
   const configuracao = useLiveQuery(
@@ -230,7 +312,13 @@ function EquipamentosPage() {
   const [manutencaoDocumentos, setManutencaoDocumentos] = useState<Map<string, ManutencaoDocumento[]>>(new Map());
   const [apropriacoesFinanceiras, setApropriacoesFinanceiras] = useState<ApropriacaoFinanceiraEquipamento[]>([]);
   const [busca, setBusca] = useState("");
-  const [filtroOperacional, setFiltroOperacional] = useState<"almoxarifado" | "emUso" | "manutencao" | null>(null);
+  const [filtroOperacionais, setFiltroOperacionais] = useState<Array<"almoxarifado" | "emUso" | "manutencao">>([]);
+  const [filtroCategorias, setFiltroCategorias] = useState<string[]>([]);
+  const [filtroProprietarios, setFiltroProprietarios] = useState<string[]>([]);
+  const [filtroEquipes, setFiltroEquipes] = useState<string[]>([]);
+  const [filtroControles, setFiltroControles] = useState<string[]>([]);
+  const [filtroVinculos, setFiltroVinculos] = useState<string[]>([]);
+  const [filtroSituacoes, setFiltroSituacoes] = useState<string[]>([]);
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial);
   const [estoqueFormulario, setEstoqueFormulario] = useState<EstoqueFormulario>(estoqueFormularioInicial());
   const [editando, setEditando] = useState<Equipamento | null>(null);
@@ -521,27 +609,117 @@ function EquipamentosPage() {
     return mapa;
   }, [estoques, resumoPorEstoque]);
 
-  const filtrados = useMemo(() => {
+  const estoquesFiltradosPorEquipamento = useMemo(() => {
     const termo = busca.trim().toLowerCase();
+    const resultado = new Map<string, EstoqueEquipamentoUI[]>();
 
-    return equipamentos.filter((e) => {
-      const correspondeBusca = !termo || [
-        e.nome,
-        e.marca,
-        e.modelo,
-        e.descricao,
-        categoriaPorId.get(e.categoria_id),
-      ].some((v) => String(v ?? "").toLowerCase().includes(termo));
+    for (const equipamento of equipamentos) {
+      const registrosAtivos = (estoquePorEquipamento.get(equipamento.id) ?? [])
+        .filter((item) => item.ativo !== false);
+      const textoEquipamento = [
+        equipamento.nome,
+        equipamento.marca,
+        equipamento.modelo,
+        equipamento.descricao,
+        categoriaPorId.get(equipamento.categoria_id),
+      ].join(" ").toLowerCase();
+      const equipamentoAtendeBusca = !termo || textoEquipamento.includes(termo);
 
-      if (!correspondeBusca) return false;
-      if (!filtroOperacional) return true;
+      if (filtroCategorias.length > 0 && !filtroCategorias.includes(equipamento.categoria_id)) continue;
+      if (filtroControles.length > 0 && !filtroControles.includes(equipamento.tipo_controle)) continue;
+      if (filtroSituacoes.length > 0) {
+        const situacao = equipamento.ativo === false
+          ? "INATIVO"
+          : equipamento.situacao === "PLANEJADO"
+            ? "PLANEJADO"
+            : "ATIVO";
+        if (!filtroSituacoes.includes(situacao)) continue;
+      }
 
-      const resumo = resumoPorEquipamento.get(e.id);
-      if (filtroOperacional === "almoxarifado") return (resumo?.almoxarifado ?? 0) > 0;
-      if (filtroOperacional === "emUso") return (resumo?.apropriado ?? 0) > 0;
-      return (resumo?.manutencao ?? 0) > 0;
-    });
-  }, [equipamentos, busca, categoriaPorId, filtroOperacional, resumoPorEquipamento]);
+      const registros = registrosAtivos.filter((registro) => {
+        if (filtroProprietarios.length > 0 && !filtroProprietarios.includes(registro.empresa_id)) return false;
+        const equipeId = registro.equipe_id ?? "__projeto__";
+        if (filtroEquipes.length > 0 && !filtroEquipes.includes(equipeId)) return false;
+        if (filtroVinculos.length > 0 && !filtroVinculos.includes(registro.vinculo)) return false;
+        if (!termo || equipamentoAtendeBusca) return true;
+
+        return [
+          empresaPorId.get(registro.empresa_id),
+          equipePorId.get(registro.equipe_id ?? "") ?? "Projeto inteiro",
+          registro.patrimonio,
+          registro.identificacao,
+          registro.serial,
+          registro.vinculo,
+        ].join(" ").toLowerCase().includes(termo);
+      });
+
+      const exigeLoteCorrespondente = filtroProprietarios.length > 0
+        || filtroEquipes.length > 0
+        || filtroVinculos.length > 0
+        || (Boolean(termo) && !equipamentoAtendeBusca);
+
+      if (exigeLoteCorrespondente && registros.length === 0) continue;
+      resultado.set(equipamento.id, registros);
+    }
+
+    return resultado;
+  }, [busca, categoriaPorId, equipamentos, empresaPorId, equipePorId, estoquePorEquipamento, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
+
+  const resumoFiltradoPorEquipamento = useMemo(() => {
+    const resultado = new Map<string, ResumoEstoque>();
+    for (const [equipamentoId, registros] of estoquesFiltradosPorEquipamento) {
+      const resumo = { quantidade: 0, saldo: 0, almoxarifado: 0, manutencao: 0, apropriado: 0, disponivel: 0 };
+      for (const registro of registros) {
+        const estado = resumoPorEstoque.get(registro.id);
+        if (!estado) continue;
+        resumo.quantidade += estado.quantidade;
+        resumo.saldo += estado.saldo;
+        resumo.almoxarifado += estado.almoxarifado;
+        resumo.manutencao += estado.manutencao;
+        resumo.apropriado += estado.apropriado;
+        resumo.disponivel += estado.disponivel;
+      }
+      resultado.set(equipamentoId, resumo);
+    }
+    return resultado;
+  }, [estoquesFiltradosPorEquipamento, resumoPorEstoque]);
+
+  const filtrados = useMemo(() => equipamentos.filter((equipamento) => {
+    const resumo = resumoFiltradoPorEquipamento.get(equipamento.id);
+    if (!resumo) return false;
+    if (filtroOperacionais.length === 0) return true;
+    return filtroOperacionais.some((filtro) =>
+      filtro === "almoxarifado" ? resumo.almoxarifado > 0
+        : filtro === "emUso" ? resumo.apropriado > 0
+          : resumo.manutencao > 0,
+    );
+  }), [equipamentos, filtroOperacionais, resumoFiltradoPorEquipamento]);
+
+  const opcoesFiltroDinamicas = useMemo(() => {
+    const categoriasPresentes = new Set(filtrados.map((item) => item.categoria_id));
+    const controlesPresentes = new Set(filtrados.map((item) => item.tipo_controle));
+    const situacoesPresentes = new Set(filtrados.map((item) => item.ativo === false ? "INATIVO" : item.situacao === "PLANEJADO" ? "PLANEJADO" : "ATIVO"));
+    const proprietariosPresentes = new Set<string>();
+    const equipesPresentes = new Set<string>();
+    const vinculosPresentes = new Set<string>();
+
+    for (const equipamento of filtrados) {
+      for (const registro of estoquesFiltradosPorEquipamento.get(equipamento.id) ?? []) {
+        proprietariosPresentes.add(registro.empresa_id);
+        equipesPresentes.add(registro.equipe_id ?? "__projeto__");
+        vinculosPresentes.add(registro.vinculo);
+      }
+    }
+
+    return {
+      categorias: categorias.filter((item) => categoriasPresentes.has(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      proprietarios: empresas.filter((item) => proprietariosPresentes.has(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      equipes: [{ value: "__projeto__", label: "Todo o projeto" }, ...equipes.map((item) => ({ value: item.id, label: item.nome }))].filter((item) => equipesPresentes.has(item.value)).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      controles: [{ value: "INDIVIDUAL", label: "Individual" }, { value: "QUANTITATIVO", label: "Quantitativo" }].filter((item) => controlesPresentes.has(item.value)),
+      vinculos: [{ value: "PROPRIO", label: "Próprio" }, { value: "ALUGADO", label: "Alugado" }, { value: "EMPRESTIMO", label: "Empréstimo" }].filter((item) => vinculosPresentes.has(item.value)),
+      situacoes: [{ value: "ATIVO", label: "Operacional" }, { value: "PLANEJADO", label: "Planejado" }, { value: "INATIVO", label: "Inativo" }].filter((item) => situacoesPresentes.has(item.value)),
+    };
+  }, [categorias, empresas, equipes, estoquesFiltradosPorEquipamento, filtrados]);
 
   const atualizarCampo = <K extends keyof Formulario>(campo: K, valor: Formulario[K]) => setFormulario((atual) => ({ ...atual, [campo]: valor }));
   const atualizarEstoque = <K extends keyof EstoqueFormulario>(campo: K, valor: EstoqueFormulario[K]) => setEstoqueFormulario((atual) => ({ ...atual, [campo]: valor }));
@@ -1127,7 +1305,7 @@ function EquipamentosPage() {
     }
   }
 
-  const estoqueSelecionado = equipamentoDetalhe ? estoquePorEquipamento.get(equipamentoDetalhe.id) ?? [] : [];
+  const estoqueSelecionado = equipamentoDetalhe ? estoquesFiltradosPorEquipamento.get(equipamentoDetalhe.id) ?? [] : [];
   const manutencoesSelecionadas = equipamentoDetalhe
     ? manutencoes.filter((item) => item.equipamento_id === equipamentoDetalhe.id)
     : [];
@@ -1349,36 +1527,23 @@ function EquipamentosPage() {
   };
 
 
-  const resumoGeral = useMemo(() => {
-    const equipamentosAtivos = equipamentos.filter((equipamento) => equipamento.ativo !== false && equipamento.situacao !== "PLANEJADO");
-    const estoquesAtivos = estoques.filter((estoque) => estoque.ativo !== false);
-
-    return {
-      equipamentos: equipamentosAtivos.length,
-      saldo: equipamentosAtivos.reduce(
-        (total, equipamento) => total + (resumoPorEquipamento.get(equipamento.id)?.saldo ?? 0),
-        0,
-      ),
-      almoxarifado: equipamentosAtivos.reduce(
-        (total, equipamento) => total + (resumoPorEquipamento.get(equipamento.id)?.almoxarifado ?? 0),
-        0,
-      ),
-      emUso: equipamentosAtivos.reduce(
-        (total, equipamento) => total + (resumoPorEquipamento.get(equipamento.id)?.apropriado ?? 0),
-        0,
-      ),
-      manutencao: equipamentosAtivos.reduce(
-        (total, equipamento) => total + (resumoPorEquipamento.get(equipamento.id)?.manutencao ?? 0),
-        0,
-      ),
-      registros: estoquesAtivos.length,
-    };
-  }, [equipamentos, estoques, resumoPorEquipamento]);
+  const resumoTabela = useMemo(() => {
+    const resumo = { equipamentos: filtrados.length, saldo: 0, almoxarifado: 0, emUso: 0, manutencao: 0, registros: 0 };
+    for (const equipamento of filtrados) {
+      const item = resumoFiltradoPorEquipamento.get(equipamento.id);
+      resumo.saldo += item?.saldo ?? 0;
+      resumo.almoxarifado += item?.almoxarifado ?? 0;
+      resumo.emUso += item?.apropriado ?? 0;
+      resumo.manutencao += item?.manutencao ?? 0;
+      resumo.registros += (estoquesFiltradosPorEquipamento.get(equipamento.id) ?? []).length;
+    }
+    return resumo;
+  }, [estoquesFiltradosPorEquipamento, filtrados, resumoFiltradoPorEquipamento]);
 
   const cardsResumo = [
     {
       label: "Equipamentos",
-      value: resumoGeral.equipamentos,
+      value: resumoTabela.equipamentos,
       description: "cadastros ativos",
       icon: PackageCheck,
       className: "border-primary/15 bg-primary/5",
@@ -1387,7 +1552,7 @@ function EquipamentosPage() {
     },
     {
       label: "Saldo total",
-      value: resumoGeral.saldo,
+      value: resumoTabela.saldo,
       description: "quantidade em estoque",
       icon: ClipboardList,
       className: "border-sky-200 bg-sky-50/60",
@@ -1396,7 +1561,7 @@ function EquipamentosPage() {
     },
     {
       label: "Registros físicos",
-      value: resumoGeral.registros,
+      value: resumoTabela.registros,
       description: "registros ativos de estoque",
       icon: Box,
       className: "border-border bg-muted/20",
@@ -1405,7 +1570,7 @@ function EquipamentosPage() {
     },
     {
       label: "Almoxarifado",
-      value: resumoGeral.almoxarifado,
+      value: resumoTabela.almoxarifado,
       description: "disponíveis para retirada",
       icon: Warehouse,
       className: "border-emerald-200 bg-emerald-50/60",
@@ -1414,7 +1579,7 @@ function EquipamentosPage() {
     },
     {
       label: "Em uso",
-      value: resumoGeral.emUso,
+      value: resumoTabela.emUso,
       description: "apropriados a funcionários",
       icon: UserRound,
       className: "border-blue-200 bg-blue-50/60",
@@ -1423,7 +1588,7 @@ function EquipamentosPage() {
     },
     {
       label: "Manutenção",
-      value: resumoGeral.manutencao,
+      value: resumoTabela.manutencao,
       description: "em manutenção",
       icon: Wrench,
       className: "border-orange-200 bg-orange-50/60",
@@ -1431,6 +1596,99 @@ function EquipamentosPage() {
       filtro: "manutencao" as const,
     },
   ];
+
+  const limparFiltros = () => {
+    setBusca("");
+    setFiltroOperacionais([]);
+    setFiltroCategorias([]);
+    setFiltroProprietarios([]);
+    setFiltroEquipes([]);
+    setFiltroControles([]);
+    setFiltroVinculos([]);
+    setFiltroSituacoes([]);
+  };
+
+  const exportarCatalogoExcel = () => {
+    const linhas = filtrados.map((equipamento) => {
+      const registros = estoquesFiltradosPorEquipamento.get(equipamento.id) ?? [];
+      const resumo = resumoFiltradoPorEquipamento.get(equipamento.id) ?? { saldo: 0, almoxarifado: 0, apropriado: 0, manutencao: 0 };
+      const proprietarios = [...new Set(registros.map((item) => empresaPorId.get(item.empresa_id) ?? "Não informado"))].join("; ");
+      const equipesOrigem = [...new Set(registros.map((item) => equipePorId.get(item.equipe_id ?? "") ?? "Todo o projeto"))].join("; ");
+      return {
+        EQUIPAMENTO: equipamento.nome,
+        CATEGORIA: categoriaPorId.get(equipamento.categoria_id) ?? "—",
+        CONTROLE: equipamento.tipo_controle === "INDIVIDUAL" ? "Individual" : "Quantitativo",
+        PROPRIETARIO: proprietarios || "—",
+        EQUIPE_PROPRIETARIA: equipesOrigem || "—",
+        VINCULOS: [...new Set(registros.map((item) => vinculoLabel(item.vinculo)))].join("; ") || "—",
+        SALDO: resumo.saldo,
+        ALMOXARIFADO: resumo.almoxarifado,
+        EM_USO: resumo.apropriado,
+        MANUTENCAO: resumo.manutencao,
+        REGISTROS: registros.filter((item) => item.ativo !== false).length,
+        SITUACAO: equipamento.ativo === false ? "Inativo" : equipamento.situacao === "PLANEJADO" ? "Planejado" : "Operacional",
+      };
+    });
+    const colunas = Object.keys(linhas[0] ?? {
+      EQUIPAMENTO: "", CATEGORIA: "", CONTROLE: "", PROPRIETARIO: "", EQUIPE_PROPRIETARIA: "", VINCULOS: "", SALDO: 0, ALMOXARIFADO: 0, EM_USO: 0, MANUTENCAO: 0, REGISTROS: 0, SITUACAO: "",
+    });
+    const total = linhas.reduce((acumulado, linha) => ({
+      ...acumulado,
+      SALDO: acumulado.SALDO + Number(linha.SALDO ?? 0),
+      ALMOXARIFADO: acumulado.ALMOXARIFADO + Number(linha.ALMOXARIFADO ?? 0),
+      EM_USO: acumulado.EM_USO + Number(linha.EM_USO ?? 0),
+      MANUTENCAO: acumulado.MANUTENCAO + Number(linha.MANUTENCAO ?? 0),
+      REGISTROS: acumulado.REGISTROS + Number(linha.REGISTROS ?? 0),
+    }), { EQUIPAMENTO: "TOTAL", SALDO: 0, ALMOXARIFADO: 0, EM_USO: 0, MANUTENCAO: 0, REGISTROS: 0 });
+    const worksheet = XLSX.utils.json_to_sheet([...linhas, total], { header: colunas });
+    worksheet["!autofilter"] = { ref: worksheet["!ref"] ?? "A1" };
+    worksheet["!freeze"] = { xSplit: 0, ySplit: 1 };
+    worksheet["!cols"] = colunas.map((coluna) => ({ wch: ["EQUIPAMENTO", "PROPRIETARIO", "EQUIPE_PROPRIETARIA"].includes(coluna) ? 30 : 16 }));
+    const range = XLSX.utils.decode_range(worksheet["!ref"] ?? "A1");
+    for (let coluna = range.s.c; coluna <= range.e.c; coluna += 1) {
+      const celula = worksheet[XLSX.utils.encode_cell({ r: 0, c: coluna })];
+      if (celula) celula.s = { fill: { fgColor: { rgb: "17324D" } }, font: { bold: true, color: { rgb: "FFFFFF" } } };
+    }
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Equipamentos");
+    XLSX.writeFile(workbook, `equipamentos_filtrados_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    toast.success(`${filtrados.length} equipamento(s) exportado(s) para Excel.`);
+  };
+
+  const imprimirCatalogoPdf = () => {
+    const janela = window.open("", "_blank", "width=1280,height=900");
+    if (!janela) {
+      toast.error("Não foi possível abrir o relatório. Verifique o bloqueio de pop-ups.");
+      return;
+    }
+    const linhas = filtrados.map((equipamento) => {
+      const registros = estoquesFiltradosPorEquipamento.get(equipamento.id) ?? [];
+      const resumo = resumoFiltradoPorEquipamento.get(equipamento.id) ?? { saldo: 0, almoxarifado: 0, apropriado: 0, manutencao: 0 };
+      const proprietarios = [...new Set(registros.map((item) => empresaPorId.get(item.empresa_id) ?? "Não informado"))].join("; ");
+      const equipesOrigem = [...new Set(registros.map((item) => equipePorId.get(item.equipe_id ?? "") ?? "Todo o projeto"))].join("; ");
+      return [
+        equipamento.nome,
+        categoriaPorId.get(equipamento.categoria_id) ?? "—",
+        equipamento.tipo_controle === "INDIVIDUAL" ? "Individual" : "Quantitativo",
+        proprietarios || "—",
+        equipesOrigem || "—",
+        resumo.saldo,
+        resumo.almoxarifado,
+        resumo.apropriado,
+        resumo.manutencao,
+      ];
+    });
+    const totalNumerico = linhas.reduce((acumulado, linha) => ({ saldo: acumulado.saldo + Number(linha[5] ?? 0), almoxarifado: acumulado.almoxarifado + Number(linha[6] ?? 0), emUso: acumulado.emUso + Number(linha[7] ?? 0), manutencao: acumulado.manutencao + Number(linha[8] ?? 0) }), { saldo: 0, almoxarifado: 0, emUso: 0, manutencao: 0 });
+    const htmlLinhas = linhas.map((linha, indice) => `<tr class="${indice % 2 ? "alt" : ""}">${linha.map((valor, coluna) => `<td class="${coluna >= 5 ? "num" : ""}">${escaparHtmlEquipamentos(valor)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="9" class="empty">Nenhum equipamento encontrado.</td></tr>`;
+    const htmlTotal = linhas.length > 0 ? `<tr class="total"><td colspan="5">TOTAL</td><td class="num">${totalNumerico.saldo}</td><td class="num">${totalNumerico.almoxarifado}</td><td class="num">${totalNumerico.emUso}</td><td class="num">${totalNumerico.manutencao}</td></tr>` : "";
+    janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Equipamentos filtrados</title><style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#243447;font-size:9px;margin:0}.top{border-bottom:3px solid #17324D;padding-bottom:10px}.brand{color:#17324D;font-size:10px;font-weight:700;letter-spacing:1px}.top h1{color:#17324D;margin:5px 0;font-size:22px}.muted{color:#667788}table{width:100%;border-collapse:collapse;margin-top:16px}th{background:#17324D;color:#fff;text-align:left;padding:6px;font-size:8px}td{padding:5px;border-bottom:1px solid #D9E0E7;vertical-align:top;overflow-wrap:anywhere}.alt td{background:#F4F7F9}.num{text-align:right}.total td{background:#DCEAF2;color:#17324D;font-weight:800;border-top:2px solid #17324D}.empty{text-align:center;padding:20px}.actions{display:flex;gap:8px;position:fixed;right:14px;top:14px}.actions button{border:0;border-radius:5px;padding:8px 12px;font-weight:700;cursor:pointer}.primary{background:#17324D;color:#fff}.secondary{background:#F4A01C;color:#1B2633}.light{background:#E7EDF1;color:#17324D}.hint{margin-top:10px;color:#667788;font-size:11px}@media print{.actions,.hint{display:none}}</style></head><body><div class="actions"><button id="imprimir-relatorio" class="primary" type="button">Imprimir</button><button id="salvar-pdf" class="secondary" type="button">Salvar como PDF</button><button id="fechar-relatorio" class="light" type="button">Fechar</button></div><div class="top"><div class="brand">ALMOXARIFADO · GESTÃO LOCAL-FIRST</div><h1>Catálogo de equipamentos</h1><div class="muted">${escaparHtmlEquipamentos(projetoId)} · ${linhas.length} registro(s) · Emitido em ${escaparHtmlEquipamentos(new Date().toLocaleString("pt-BR"))}</div></div><div class="hint">Para salvar em PDF, clique em “Salvar como PDF” e selecione essa opção na janela de impressão.</div><table><thead><tr>${["Equipamento", "Categoria", "Controle", "Proprietário", "Equipe proprietária", "Saldo", "Almoxarifado", "Em uso", "Manutenção"].map((item) => `<th>${item}</th>`).join("")}</tr></thead><tbody>${htmlLinhas}${htmlTotal}</tbody></table></body></html>`);
+    janela.document.close();
+    const imprimir = () => { janela.focus(); janela.print(); };
+    janela.document.getElementById("imprimir-relatorio")?.addEventListener("click", imprimir);
+    janela.document.getElementById("salvar-pdf")?.addEventListener("click", imprimir);
+    janela.document.getElementById("fechar-relatorio")?.addEventListener("click", () => janela.close());
+    janela.focus();
+  };
 
   if (!projetoId) return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">Nenhum projeto ativo selecionado.</CardContent></Card>;
 
@@ -1442,7 +1700,7 @@ function EquipamentosPage() {
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {cardsResumo.map(({ label, value, description, icon: Icon, className, iconClassName, filtro }) => {
-          const selecionado = filtro !== null && filtroOperacional === filtro;
+          const selecionado = filtro !== null && filtroOperacionais.includes(filtro);
           const clicavel = filtro !== null;
 
           return (
@@ -1450,11 +1708,11 @@ function EquipamentosPage() {
               key={label}
               role={clicavel ? "button" : undefined}
               tabIndex={clicavel ? 0 : undefined}
-              onClick={clicavel ? () => setFiltroOperacional(selecionado ? null : filtro) : undefined}
+              onClick={clicavel ? () => setFiltroOperacionais((atual) => selecionado ? atual.filter((item) => item !== filtro) : [...atual, filtro]) : undefined}
               onKeyDown={clicavel ? (event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  setFiltroOperacional(selecionado ? null : filtro);
+                  setFiltroOperacionais((atual) => selecionado ? atual.filter((item) => item !== filtro) : [...atual, filtro]);
                 }
               } : undefined}
               className={`overflow-hidden shadow-sm transition-all ${className} ${
@@ -1486,28 +1744,23 @@ function EquipamentosPage() {
               <div className="flex flex-wrap items-center gap-2 font-semibold">
                 <Box className="h-4 w-4 text-primary" />
                 <span>Catálogo de equipamentos</span>
-                {filtroOperacional && (
-                  <Badge variant="outline" className="bg-background">
-                    {filtroOperacional === "almoxarifado" ? "Almoxarifado" : filtroOperacional === "emUso" ? "Em uso" : "Manutenção"}
-                  </Badge>
-                )}
+                {filtroOperacionais.length > 0 && <Badge variant="outline" className="bg-background">{filtroOperacionais.length} filtro(s) operacional(is)</Badge>}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                {filtroOperacional
-                  ? `Exibindo ${filtrados.length} equipamento(s) com estoque em ${filtroOperacional === "almoxarifado" ? "Almoxarifado" : filtroOperacional === "emUso" ? "uso" : "manutenção"}.`
+                {(filtroOperacionais.length || filtroCategorias.length || filtroProprietarios.length || filtroEquipes.length || filtroControles.length || filtroVinculos.length || filtroSituacoes.length)
+                  ? `Exibindo ${filtrados.length} equipamento(s) conforme os filtros selecionados.`
                   : "Visão consolidada do saldo e da situação operacional."}
               </p>
             </div>
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-              {(filtroOperacional || busca.trim()) && (
+              {(filtroOperacionais.length || filtroCategorias.length || filtroProprietarios.length || filtroEquipes.length || filtroControles.length || filtroVinculos.length || filtroSituacoes.length || busca.trim()) && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   className="h-10 shrink-0"
                   onClick={() => {
-                    setFiltroOperacional(null);
-                    setBusca("");
+                    limparFiltros();
                   }}
                 >
                   <X className="mr-2 h-4 w-4" />
@@ -1520,6 +1773,18 @@ function EquipamentosPage() {
               </div>
             </div>
           </div>
+          <div className="flex flex-wrap gap-2 border-t px-4 py-3">
+            <FiltroMultiplo label="Categoria" opcoes={opcoesFiltroDinamicas.categorias} selecionados={filtroCategorias} onChange={setFiltroCategorias} />
+            <FiltroMultiplo label="Proprietário" opcoes={opcoesFiltroDinamicas.proprietarios} selecionados={filtroProprietarios} onChange={setFiltroProprietarios} />
+            <FiltroMultiplo label="Equipe" opcoes={opcoesFiltroDinamicas.equipes} selecionados={filtroEquipes} onChange={setFiltroEquipes} />
+            <FiltroMultiplo label="Controle" opcoes={opcoesFiltroDinamicas.controles} selecionados={filtroControles} onChange={setFiltroControles} />
+            <FiltroMultiplo label="Vínculo" opcoes={opcoesFiltroDinamicas.vinculos} selecionados={filtroVinculos} onChange={setFiltroVinculos} />
+            <FiltroMultiplo label="Situação" opcoes={opcoesFiltroDinamicas.situacoes} selecionados={filtroSituacoes} onChange={setFiltroSituacoes} />
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button type="button" variant="outline" className="h-10" onClick={exportarCatalogoExcel} disabled={filtrados.length === 0}><FileSpreadsheet className="mr-2 size-4" />Exportar Excel</Button>
+              <Button type="button" variant="outline" className="h-10" onClick={imprimirCatalogoPdf} disabled={filtrados.length === 0}><Printer className="mr-2 size-4" />Gerar PDF</Button>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -1529,11 +1794,17 @@ function EquipamentosPage() {
               </tr></thead>
               <tbody>
                 {filtrados.map((e) => {
-                  const registros = estoquePorEquipamento.get(e.id) ?? [];
-                  const saldo = saldoTotal(e.id);
-                  const almox = almoxarifadoTotal(e.id);
-                  const emUso = apropriadoTotal(e.id);
-                  const manutencao = manutencaoTotal(e.id);
+                  const registros = estoquesFiltradosPorEquipamento.get(e.id) ?? [];
+                  const resumoVisivel = resumoFiltradoPorEquipamento.get(e.id) ?? {
+                    saldo: 0,
+                    almoxarifado: 0,
+                    apropriado: 0,
+                    manutencao: 0,
+                  };
+                  const saldo = resumoVisivel.saldo;
+                  const almox = resumoVisivel.almoxarifado;
+                  const emUso = resumoVisivel.apropriado;
+                  const manutencao = resumoVisivel.manutencao;
                   return <tr key={e.id} className="group border-b transition-colors last:border-0 hover:bg-muted/20">
                     <td className="px-4 py-3.5">
                       <div className="flex items-center gap-3">
@@ -1609,8 +1880,8 @@ function EquipamentosPage() {
 
     <Dialog open={Boolean(equipamentoDetalhe)} onOpenChange={(open) => !open && setEquipamentoDetalhe(null)}><DialogContent className="w-[calc(100vw-1rem)] max-w-none max-h-[95vh] overflow-y-auto p-3 sm:w-[calc(100vw-2rem)] sm:max-w-[1400px] sm:p-5 lg:max-w-[1500px]"><DialogHeader><DialogTitle className="flex items-center gap-2"><Box className="h-5 w-5 text-primary" />Detalhes do equipamento</DialogTitle></DialogHeader>{equipamentoDetalhe && <div className="space-y-6">
       <div className="rounded-lg border bg-muted/30 p-4"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><h2 className="text-xl font-semibold">{equipamentoDetalhe.nome}</h2><div className="mt-2 flex flex-wrap items-center gap-2"><Badge variant="secondary">{categoriaPorId.get(equipamentoDetalhe.categoria_id) ?? "Sem categoria"}</Badge><Badge variant="outline">{equipamentoDetalhe.tipo_controle === "INDIVIDUAL" ? "Controle individual" : "Controle quantitativo"}</Badge><Badge variant={equipamentoDetalhe.situacao === "PLANEJADO" ? "outline" : "secondary"}>{equipamentoDetalhe.situacao === "PLANEJADO" ? "Planejado" : "Operacional"}</Badge><Badge variant={equipamentoDetalhe.ativo === false ? "outline" : "secondary"}>{equipamentoDetalhe.ativo === false ? "Inativo" : "Ativo"}</Badge></div><p className="mt-3 text-sm text-muted-foreground">{[equipamentoDetalhe.marca, equipamentoDetalhe.modelo].filter(Boolean).join(" • ") || "Marca/modelo não informados"}</p>{equipamentoDetalhe.descricao && <p className="mt-2 max-w-3xl text-sm">{equipamentoDetalhe.descricao}</p>}</div><Button onClick={() => abrirNovoEstoque(equipamentoDetalhe)} disabled={equipamentoDetalhe.ativo === false || equipamentoDetalhe.situacao === "PLANEJADO"}><Plus className="mr-2 h-4 w-4" />Adicionar estoque</Button></div></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><div className="rounded-xl border border-primary/15 bg-primary/5 p-4"><div className="flex items-center gap-2 text-xs font-medium text-primary"><Box className="h-4 w-4" />Saldo</div><p className="mt-2 text-2xl font-bold">{saldoTotal(equipamentoDetalhe.id)}</p></div><div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-emerald-700"><Warehouse className="h-4 w-4" />Almoxarifado</div><p className="mt-2 text-2xl font-bold text-emerald-800">{almoxarifadoTotal(equipamentoDetalhe.id)}</p></div><div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-blue-700"><UserRound className="h-4 w-4" />Em uso</div><p className="mt-2 text-2xl font-bold text-blue-800">{apropriadoTotal(equipamentoDetalhe.id)}</p></div><div className="rounded-xl border border-orange-200 bg-orange-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-orange-700"><Wrench className="h-4 w-4" />Manutenção</div><p className="mt-2 text-2xl font-bold text-orange-800">{manutencaoTotal(equipamentoDetalhe.id)}</p></div><div className="rounded-xl border bg-muted/20 p-4"><div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><ClipboardList className="h-4 w-4" />Registros físicos</div><p className="mt-2 text-2xl font-bold">{estoqueSelecionado.length}</p></div></div>
-      <div className="space-y-3"><div><h3 className="font-semibold">Estoque físico</h3><p className="text-sm text-muted-foreground">Cada linha representa um registro físico independente. Com o financeiro ativo, os custos abaixo representam os valores efetivos dessa unidade/lote.</p></div><div className="overflow-x-auto rounded-lg border"><table className="min-w-[1120px] w-full text-sm"><thead><tr className="border-b bg-muted/30 text-left"><th className="px-3 py-3">Proprietário</th><th className="px-3 py-3">Vínculo</th><th className="px-3 py-3">Localização atual</th><th className="px-3 py-3">Identificação</th><th className="px-3 py-3">Serial</th><th className="px-3 py-3">Patrimônio</th><th className="px-3 py-3">Saldo</th>{financeiroEquipamentosAtivo && <><th className="px-3 py-3">Valor efetivo</th><th className="px-3 py-3">Recorrente</th></>}<th className="px-3 py-3">Ativo</th>{financeiroEquipamentosAtivo && <th className="px-3 py-3 text-right">Financeiro</th>}</tr></thead><tbody>{estoqueSelecionado.map((e) => { const equipamento = equipamentoDetalhe; const valorUnitario = resolverValorUnitario(equipamento, e); const custoRecorrente = resolverCustoRecorrenteUnitario(equipamento, e); const valorTotal = valorUnitario == null ? null : valorUnitario * Math.max(0, e.quantidade); const recorrenteTotal = custoRecorrente == null ? null : custoRecorrente * Math.max(0, e.quantidade); const valorEspecifico = e.valor_unitario != null; const recorrenteEspecifico = e.custo_recorrente_unitario != null; return <tr key={e.id} className="border-b last:border-0 align-top"><td className="px-3 py-3">{empresaPorId.get(e.empresa_id) ?? "—"}</td><td className="px-3 py-3">{vinculoLabel(e.vinculo)}</td><td className="px-3 py-3"><div className="space-y-1">{(alocacoesAtuais.get(e.id) ?? []).map((local) => <div key={`${local.tipo}:${local.id}`}><span>{rotuloLocal(local)}</span><span className="ml-2 text-xs text-muted-foreground">({local.quantidade})</span></div>)}{(alocacoesAtuais.get(e.id) ?? []).length === 0 && <span className={resumoPorEstoque.get(e.id)?.saldo === 0 ? "font-medium text-muted-foreground" : "text-muted-foreground"}>{situacaoSemLocalizacao(e.id)}</span>}</div></td><td className="px-3 py-3">{e.identificacao ?? "—"}</td><td className="px-3 py-3">{e.serial ?? "—"}</td><td className="px-3 py-3">{e.patrimonio ?? "—"}</td><td className="px-3 py-3 font-medium">{resumoPorEstoque.get(e.id)?.saldo ?? Math.max(0, e.quantidade - e.devolvido)}</td>{financeiroEquipamentosAtivo && <><td className="px-3 py-3"><div className="font-semibold">{valorTotal == null ? "—" : valorTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</div><div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><span>{valorUnitario == null ? "Sem valor" : `${valorUnitario.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} / un.`}</span><Badge variant="outline" className="h-5 px-1.5 text-[10px]">{valorEspecifico ? "Específico" : "Padrão"}</Badge></div></td><td className="px-3 py-3"><div className="font-medium">{recorrenteTotal == null ? "—" : recorrenteTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</div><div className="mt-1 text-xs text-muted-foreground">{(e.periodicidade_custo ?? equipamento.periodicidade_custo) === "HORA" ? "por hora" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "DIA" ? "por dia" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "SEMANA" ? "por semana" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "MES" ? "por mês" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "ANO" ? "por ano" : "sem periodicidade"}{recorrenteEspecifico ? " · específico" : " · padrão"}</div></td></>}<td className="px-3 py-3"><label className="inline-flex cursor-pointer items-center gap-2" title={e.ativo === false ? "Ativar registro" : "Desativar registro"}><input type="checkbox" checked={e.ativo !== false} onChange={() => void alternarEstoqueAtivo(e)} className="h-4 w-4 cursor-pointer rounded border-input accent-primary" /><span className="text-xs text-muted-foreground">{e.ativo === false ? "Inativo" : "Ativo"}</span></label></td>{financeiroEquipamentosAtivo && <td className="px-3 py-3 text-right"><Button variant="outline" size="sm" className="h-8" onClick={() => abrirEdicaoFinanceiro(e)}><DollarSign className="mr-1.5 h-3.5 w-3.5" />Editar custos</Button></td>}</tr>; })}{estoqueSelecionado.length === 0 && <tr><td colSpan={financeiroEquipamentosAtivo ? 11 : 8} className="py-8 text-center text-muted-foreground">Nenhum registro de estoque.</td></tr>}</tbody></table></div></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><div className="rounded-xl border border-primary/15 bg-primary/5 p-4"><div className="flex items-center gap-2 text-xs font-medium text-primary"><Box className="h-4 w-4" />Saldo</div><p className="mt-2 text-2xl font-bold">{resumoFiltradoPorEquipamento.get(equipamentoDetalhe.id)?.saldo ?? 0}</p></div><div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-emerald-700"><Warehouse className="h-4 w-4" />Almoxarifado</div><p className="mt-2 text-2xl font-bold text-emerald-800">{resumoFiltradoPorEquipamento.get(equipamentoDetalhe.id)?.almoxarifado ?? 0}</p></div><div className="rounded-xl border border-blue-200 bg-blue-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-blue-700"><UserRound className="h-4 w-4" />Em uso</div><p className="mt-2 text-2xl font-bold text-blue-800">{resumoFiltradoPorEquipamento.get(equipamentoDetalhe.id)?.apropriado ?? 0}</p></div><div className="rounded-xl border border-orange-200 bg-orange-50/60 p-4"><div className="flex items-center gap-2 text-xs font-medium text-orange-700"><Wrench className="h-4 w-4" />Manutenção</div><p className="mt-2 text-2xl font-bold text-orange-800">{resumoFiltradoPorEquipamento.get(equipamentoDetalhe.id)?.manutencao ?? 0}</p></div><div className="rounded-xl border bg-muted/20 p-4"><div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><ClipboardList className="h-4 w-4" />Registros físicos</div><p className="mt-2 text-2xl font-bold">{estoqueSelecionado.length}</p></div></div>
+      <div className="space-y-3"><div><h3 className="font-semibold">Estoque físico</h3><p className="text-sm text-muted-foreground">Cada linha representa um registro físico independente. A equipe proprietária identifica a origem do lote, mesmo quando o equipamento é quantitativo e não possui serial.</p></div><div className="overflow-x-auto rounded-lg border"><table className="min-w-[1120px] w-full text-sm"><thead><tr className="border-b bg-muted/30 text-left"><th className="px-3 py-3">Proprietário</th><th className="px-3 py-3">Equipe proprietária</th><th className="px-3 py-3">Vínculo</th><th className="px-3 py-3">Localização atual</th><th className="px-3 py-3">Identificação</th><th className="px-3 py-3">Serial</th><th className="px-3 py-3">Patrimônio</th><th className="px-3 py-3">Saldo</th>{financeiroEquipamentosAtivo && <><th className="px-3 py-3">Valor efetivo</th><th className="px-3 py-3">Recorrente</th></>}<th className="px-3 py-3">Ativo</th>{financeiroEquipamentosAtivo && <th className="px-3 py-3 text-right">Financeiro</th>}</tr></thead><tbody>{estoqueSelecionado.map((e) => { const equipamento = equipamentoDetalhe; const valorUnitario = resolverValorUnitario(equipamento, e); const custoRecorrente = resolverCustoRecorrenteUnitario(equipamento, e); const valorTotal = valorUnitario == null ? null : valorUnitario * Math.max(0, e.quantidade); const recorrenteTotal = custoRecorrente == null ? null : custoRecorrente * Math.max(0, e.quantidade); const valorEspecifico = e.valor_unitario != null; const recorrenteEspecifico = e.custo_recorrente_unitario != null; return <tr key={e.id} className="border-b last:border-0 align-top"><td className="px-3 py-3">{empresaPorId.get(e.empresa_id) ?? "—"}</td><td className="px-3 py-3">{equipePorId.get(e.equipe_id ?? "") ?? "Projeto inteiro"}</td><td className="px-3 py-3">{vinculoLabel(e.vinculo)}</td><td className="px-3 py-3"><div className="space-y-1">{(alocacoesAtuais.get(e.id) ?? []).map((local) => <div key={`${local.tipo}:${local.id}`}><span>{rotuloLocal(local)}</span><span className="ml-2 text-xs text-muted-foreground">({local.quantidade})</span></div>)}{(alocacoesAtuais.get(e.id) ?? []).length === 0 && <span className={resumoPorEstoque.get(e.id)?.saldo === 0 ? "font-medium text-muted-foreground" : "text-muted-foreground"}>{situacaoSemLocalizacao(e.id)}</span>}</div></td><td className="px-3 py-3">{e.identificacao ?? "—"}</td><td className="px-3 py-3">{e.serial ?? "—"}</td><td className="px-3 py-3">{e.patrimonio ?? "—"}</td><td className="px-3 py-3 font-medium">{resumoPorEstoque.get(e.id)?.saldo ?? Math.max(0, e.quantidade - e.devolvido)}</td>{financeiroEquipamentosAtivo && <><td className="px-3 py-3"><div className="font-semibold">{valorTotal == null ? "—" : valorTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</div><div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><span>{valorUnitario == null ? "Sem valor" : `${valorUnitario.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} / un.`}</span><Badge variant="outline" className="h-5 px-1.5 text-[10px]">{valorEspecifico ? "Específico" : "Padrão"}</Badge></div></td><td className="px-3 py-3"><div className="font-medium">{recorrenteTotal == null ? "—" : recorrenteTotal.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</div><div className="mt-1 text-xs text-muted-foreground">{(e.periodicidade_custo ?? equipamento.periodicidade_custo) === "HORA" ? "por hora" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "DIA" ? "por dia" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "SEMANA" ? "por semana" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "MES" ? "por mês" : (e.periodicidade_custo ?? equipamento.periodicidade_custo) === "ANO" ? "por ano" : "sem periodicidade"}{recorrenteEspecifico ? " · específico" : " · padrão"}</div></td></>}<td className="px-3 py-3"><label className="inline-flex cursor-pointer items-center gap-2" title={e.ativo === false ? "Ativar registro" : "Desativar registro"}><input type="checkbox" checked={e.ativo !== false} onChange={() => void alternarEstoqueAtivo(e)} className="h-4 w-4 cursor-pointer rounded border-input accent-primary" /><span className="text-xs text-muted-foreground">{e.ativo === false ? "Inativo" : "Ativo"}</span></label></td>{financeiroEquipamentosAtivo && <td className="px-3 py-3 text-right"><Button variant="outline" size="sm" className="h-8" onClick={() => abrirEdicaoFinanceiro(e)}><DollarSign className="mr-1.5 h-3.5 w-3.5" />Editar custos</Button></td>}</tr>; })}{estoqueSelecionado.length === 0 && <tr><td colSpan={financeiroEquipamentosAtivo ? 12 : 9} className="py-8 text-center text-muted-foreground">Nenhum registro de estoque.</td></tr>}</tbody></table></div></div>
       {estoqueSelecionado.length > 0 && <section className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
         <div><h3 className="font-semibold">Correção cadastral do registro físico</h3><p className="mt-1 text-sm text-muted-foreground">Corrija erros de digitação sem alterar quantidade, saldo, movimentações, apropriações ou histórico operacional.</p></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{estoqueSelecionado.map((estoque) => <div key={estoque.id} className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3"><div className="min-w-0"><p className="truncate font-medium">{estoque.identificacao || estoque.patrimonio || estoque.serial || `Registro ${estoque.id.slice(0, 8)}`}</p><p className="truncate text-xs text-muted-foreground">{[estoque.identificacao && `ID: ${estoque.identificacao}`, estoque.patrimonio && `Patrimônio: ${estoque.patrimonio}`, estoque.serial && `Serial: ${estoque.serial}`].filter(Boolean).join(" · ") || "Sem identificadores"}</p></div><Button type="button" size="sm" variant="outline" onClick={() => abrirEdicaoEstoque(estoque)}><Pencil className="mr-1.5 size-3.5" />Editar</Button></div>)}</div>
@@ -1847,7 +2118,7 @@ function EquipamentosPage() {
 
     <Dialog open={dialogAberto} onOpenChange={setDialogAberto}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>{editando ? "Editar equipamento" : "Novo equipamento"}</DialogTitle></DialogHeader><div className="grid gap-4 py-2"><div className="space-y-2"><Label>Nome *</Label><Input value={formulario.nome} onChange={(e) => atualizarCampo("nome", e.target.value)} /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Categoria *</Label><Combobox opcoes={[...categorias.map((c) => ({ value: c.id, label: c.nome })), { value: "__nova__", label: "+ Nova categoria" }]} value={formulario.categoria_id} onChange={(v) => { if (v === "__nova__") { setNovaCategoria(""); setDialogNovaCategoria(true); } else if (v) atualizarCampo("categoria_id", v); }} placeholder="Selecione a categoria" vazio="Nenhuma categoria cadastrada" allowClear={false} /></div><div className="space-y-2"><Label>Tipo de controle *</Label><Select value={formulario.tipo_controle} onValueChange={(v) => atualizarCampo("tipo_controle", v as EquipamentoTipoControle)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="INDIVIDUAL">Individual</SelectItem><SelectItem value="QUANTITATIVO">Quantitativo</SelectItem></SelectContent></Select></div></div><div className="space-y-2"><Label>Situação do cadastro</Label><Select value={formulario.situacao} onValueChange={(v) => atualizarCampo("situacao", v as Formulario["situacao"])}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ATIVO">Operacional</SelectItem><SelectItem value="PLANEJADO">Planejado (somente simulação)</SelectItem></SelectContent></Select><p className="text-xs text-muted-foreground">Para registrar entrada física, altere para Operacional.</p></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Marca</Label><Input list="marcas-equipamentos" value={formulario.marca} onChange={(e) => atualizarCampo("marca", e.target.value)} placeholder="Digite ou selecione uma marca" /><datalist id="marcas-equipamentos">{marcasCadastradas.map((marca) => <option key={marca} value={marca} />)}</datalist><p className="text-xs text-muted-foreground">Sugestões baseadas nas marcas já cadastradas.</p></div><div className="space-y-2"><Label>Modelo</Label><Input value={formulario.modelo} onChange={(e) => atualizarCampo("modelo", e.target.value)} /></div></div><div className="space-y-2"><Label>Descrição</Label><textarea value={formulario.descricao} onChange={(e) => atualizarCampo("descricao", e.target.value)} rows={4} className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring" /></div>{financeiroEquipamentosAtivo && <div className="rounded-xl border bg-muted/20 p-4"><div className="mb-3"><p className="text-sm font-semibold">Parâmetros financeiros padrão</p><p className="mt-1 text-xs text-muted-foreground">Servem como referência para as unidades deste cadastro. Podem ser sobrescritos no estoque físico.</p></div><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"><div className="space-y-2"><Label>Valor de referência</Label><Input type="number" min="0" step="0.01" value={formulario.valor_referencia} onChange={(e) => atualizarCampo("valor_referencia", e.target.value)} placeholder="0,00" /><p className="text-xs text-muted-foreground">Base para investimento e depreciação projetada.</p></div><div className="space-y-2"><Label>Vida útil (meses)</Label><Input type="number" min="1" step="1" value={formulario.vida_util_meses} onChange={(e) => atualizarCampo("vida_util_meses", e.target.value)} placeholder="Ex.: 60" /><p className="text-xs text-muted-foreground">Usada na depreciação linear.</p></div><div className="space-y-2"><Label>Custo recorrente</Label><Input type="number" min="0" step="0.01" value={formulario.custo_recorrente} onChange={(e) => atualizarCampo("custo_recorrente", e.target.value)} placeholder="0,00" /></div><div className="space-y-2"><Label>Periodicidade</Label><Select value={formulario.periodicidade_custo || "__nenhuma__"} onValueChange={(v) => atualizarCampo("periodicidade_custo", v === "__nenhuma__" ? "" : v as Formulario["periodicidade_custo"])}><SelectTrigger><SelectValue placeholder="Sem periodicidade" /></SelectTrigger><SelectContent><SelectItem value="__nenhuma__">Sem periodicidade</SelectItem><SelectItem value="HORA">Por hora</SelectItem><SelectItem value="DIA">Por dia</SelectItem><SelectItem value="SEMANA">Por semana</SelectItem><SelectItem value="MES">Por mês</SelectItem><SelectItem value="ANO">Por ano</SelectItem></SelectContent></Select></div></div></div>}</div><DialogFooter><Button variant="outline" onClick={() => setDialogAberto(false)}>Cancelar</Button><Button onClick={() => void salvar()} disabled={salvando}>{salvando ? "Salvando..." : "Salvar equipamento"}</Button></DialogFooter></DialogContent></Dialog>
 
-    <Dialog open={dialogEstoque} onOpenChange={setDialogEstoque}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"><DialogHeader><DialogTitle>Adicionar equipamento ao estoque</DialogTitle></DialogHeader><div className="grid gap-4 py-2"><div className="space-y-2"><Label>Equipamento *</Label><Combobox opcoes={equipamentos.filter((e) => e.ativo !== false && e.situacao !== "PLANEJADO").map((e) => ({ value: e.id, label: e.nome, hint: e.modelo || undefined })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.equipamento_id} onChange={(v) => v && atualizarEstoque("equipamento_id", v)} placeholder="Selecione o equipamento" vazio="Nenhum equipamento disponível" allowClear={false} /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Empresa proprietária *</Label><Combobox opcoes={empresas.map((e) => ({ value: e.id, label: e.nome, hint: e.tipo || undefined })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.empresa_id} onChange={(v) => atualizarEstoque("empresa_id", v ?? "")} placeholder="Selecione a empresa" vazio="Nenhuma empresa disponível" allowClear={false} /></div><div className="space-y-2"><Label>Vínculo *</Label><Select value={estoqueFormulario.vinculo} onValueChange={(v) => atualizarEstoque("vinculo", v as EquipamentoVinculo)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PROPRIO">Próprio</SelectItem><SelectItem value="ALUGADO">Alugado</SelectItem><SelectItem value="EMPRESTIMO">Empréstimo</SelectItem></SelectContent></Select></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Quantidade *</Label><Input type="number" min={1} step={1} disabled={equipamentos.find((e) => e.id === estoqueFormulario.equipamento_id)?.tipo_controle === "INDIVIDUAL"} value={estoqueFormulario.quantidade} onChange={(e) => atualizarEstoque("quantidade", e.target.value)} /></div><div className="space-y-2"><Label>Equipe de destino</Label><Combobox opcoes={[{ value: "__projeto__", label: "Projeto inteiro" }, ...equipes.map((e) => ({ value: e.id, label: e.nome }))].sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.equipe_id || "__projeto__"} onChange={(v) => atualizarEstoque("equipe_id", !v || v === "__projeto__" ? "" : v)} placeholder="Projeto inteiro" vazio="Nenhuma equipe disponível" /></div></div><div className="grid gap-4 sm:grid-cols-3"><div className="space-y-2"><Label>Patrimônio</Label><Input value={estoqueFormulario.patrimonio} onChange={(e) => atualizarEstoque("patrimonio", e.target.value)} /></div><div className="space-y-2"><Label>Identificação</Label><Input value={estoqueFormulario.identificacao} onChange={(e) => atualizarEstoque("identificacao", e.target.value)} /></div><div className="space-y-2"><Label>Serial</Label><Input value={estoqueFormulario.serial} onChange={(e) => atualizarEstoque("serial", e.target.value)} /></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Data de entrada *</Label><Input type="date" value={estoqueFormulario.data_entrada} onChange={(e) => atualizarEstoque("data_entrada", e.target.value)} /></div><div className="space-y-2"><Label>Documento de referência</Label><Input value={estoqueFormulario.referencia_documento} onChange={(e) => atualizarEstoque("referencia_documento", e.target.value)} /></div></div>{financeiroEquipamentosAtivo && <div className="rounded-xl border bg-muted/20 p-4"><div className="mb-3"><p className="text-sm font-semibold">Parâmetros financeiros da unidade/lote</p><p className="mt-1 text-xs text-muted-foreground">Preencha apenas quando o valor ou custo desta unidade for diferente do padrão do cadastro.</p></div><div className="grid gap-4 sm:grid-cols-3"><div className="space-y-2"><Label>Valor unitário</Label><Input type="number" min="0" step="0.01" value={estoqueFormulario.valor_unitario} onChange={(e) => atualizarEstoque("valor_unitario", e.target.value)} placeholder="Usar padrão" /></div><div className="space-y-2"><Label>Custo recorrente unitário</Label><Input type="number" min="0" step="0.01" value={estoqueFormulario.custo_recorrente_unitario} onChange={(e) => atualizarEstoque("custo_recorrente_unitario", e.target.value)} placeholder="Usar padrão" /></div><div className="space-y-2"><Label>Periodicidade</Label><Select value={estoqueFormulario.periodicidade_custo || "__nenhuma__"} onValueChange={(v) => atualizarEstoque("periodicidade_custo", v === "__nenhuma__" ? "" : v as EstoqueFormulario["periodicidade_custo"])}><SelectTrigger><SelectValue placeholder="Usar padrão" /></SelectTrigger><SelectContent><SelectItem value="__nenhuma__">Usar padrão</SelectItem><SelectItem value="HORA">Por hora</SelectItem><SelectItem value="DIA">Por dia</SelectItem><SelectItem value="SEMANA">Por semana</SelectItem><SelectItem value="MES">Por mês</SelectItem><SelectItem value="ANO">Por ano</SelectItem></SelectContent></Select></div></div></div>}<div className="space-y-2"><Label>Observações</Label><textarea value={estoqueFormulario.observacoes} onChange={(e) => atualizarEstoque("observacoes", e.target.value)} rows={4} className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring" /></div></div><DialogFooter><Button variant="outline" onClick={() => setDialogEstoque(false)}>Cancelar</Button><Button onClick={() => void salvarEstoque()} disabled={salvando}>{salvando ? "Registrando entrada..." : "Registrar entrada"}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={dialogEstoque} onOpenChange={setDialogEstoque}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"><DialogHeader><DialogTitle>Adicionar equipamento ao estoque</DialogTitle></DialogHeader><div className="grid gap-4 py-2"><div className="space-y-2"><Label>Equipamento *</Label><Combobox opcoes={equipamentos.filter((e) => e.ativo !== false && e.situacao !== "PLANEJADO").map((e) => ({ value: e.id, label: e.nome, hint: e.modelo || undefined })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.equipamento_id} onChange={(v) => v && atualizarEstoque("equipamento_id", v)} placeholder="Selecione o equipamento" vazio="Nenhum equipamento disponível" allowClear={false} /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Empresa proprietária *</Label><Combobox opcoes={empresas.map((e) => ({ value: e.id, label: e.nome, hint: e.tipo || undefined })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.empresa_id} onChange={(v) => atualizarEstoque("empresa_id", v ?? "")} placeholder="Selecione a empresa" vazio="Nenhuma empresa disponível" allowClear={false} /></div><div className="space-y-2"><Label>Vínculo *</Label><Select value={estoqueFormulario.vinculo} onValueChange={(v) => atualizarEstoque("vinculo", v as EquipamentoVinculo)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="PROPRIO">Próprio</SelectItem><SelectItem value="ALUGADO">Alugado</SelectItem><SelectItem value="EMPRESTIMO">Empréstimo</SelectItem></SelectContent></Select></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Quantidade *</Label><Input type="number" min={1} step={1} disabled={equipamentos.find((e) => e.id === estoqueFormulario.equipamento_id)?.tipo_controle === "INDIVIDUAL"} value={estoqueFormulario.quantidade} onChange={(e) => atualizarEstoque("quantidade", e.target.value)} /></div><div className="space-y-2"><Label>Equipe proprietária</Label><Combobox opcoes={[{ value: "__projeto__", label: "Projeto inteiro" }, ...equipes.map((e) => ({ value: e.id, label: e.nome }))].sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }))} value={estoqueFormulario.equipe_id || "__projeto__"} onChange={(v) => atualizarEstoque("equipe_id", !v || v === "__projeto__" ? "" : v)} placeholder="Projeto inteiro" vazio="Nenhuma equipe disponível" /></div></div><div className="grid gap-4 sm:grid-cols-3"><div className="space-y-2"><Label>Patrimônio</Label><Input value={estoqueFormulario.patrimonio} onChange={(e) => atualizarEstoque("patrimonio", e.target.value)} /></div><div className="space-y-2"><Label>Identificação</Label><Input value={estoqueFormulario.identificacao} onChange={(e) => atualizarEstoque("identificacao", e.target.value)} /></div><div className="space-y-2"><Label>Serial</Label><Input value={estoqueFormulario.serial} onChange={(e) => atualizarEstoque("serial", e.target.value)} /></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Data de entrada *</Label><Input type="date" value={estoqueFormulario.data_entrada} onChange={(e) => atualizarEstoque("data_entrada", e.target.value)} /></div><div className="space-y-2"><Label>Documento de referência</Label><Input value={estoqueFormulario.referencia_documento} onChange={(e) => atualizarEstoque("referencia_documento", e.target.value)} /></div></div>{financeiroEquipamentosAtivo && <div className="rounded-xl border bg-muted/20 p-4"><div className="mb-3"><p className="text-sm font-semibold">Parâmetros financeiros da unidade/lote</p><p className="mt-1 text-xs text-muted-foreground">Preencha apenas quando o valor ou custo desta unidade for diferente do padrão do cadastro.</p></div><div className="grid gap-4 sm:grid-cols-3"><div className="space-y-2"><Label>Valor unitário</Label><Input type="number" min="0" step="0.01" value={estoqueFormulario.valor_unitario} onChange={(e) => atualizarEstoque("valor_unitario", e.target.value)} placeholder="Usar padrão" /></div><div className="space-y-2"><Label>Custo recorrente unitário</Label><Input type="number" min="0" step="0.01" value={estoqueFormulario.custo_recorrente_unitario} onChange={(e) => atualizarEstoque("custo_recorrente_unitario", e.target.value)} placeholder="Usar padrão" /></div><div className="space-y-2"><Label>Periodicidade</Label><Select value={estoqueFormulario.periodicidade_custo || "__nenhuma__"} onValueChange={(v) => atualizarEstoque("periodicidade_custo", v === "__nenhuma__" ? "" : v as EstoqueFormulario["periodicidade_custo"])}><SelectTrigger><SelectValue placeholder="Usar padrão" /></SelectTrigger><SelectContent><SelectItem value="__nenhuma__">Usar padrão</SelectItem><SelectItem value="HORA">Por hora</SelectItem><SelectItem value="DIA">Por dia</SelectItem><SelectItem value="SEMANA">Por semana</SelectItem><SelectItem value="MES">Por mês</SelectItem><SelectItem value="ANO">Por ano</SelectItem></SelectContent></Select></div></div></div>}<div className="space-y-2"><Label>Observações</Label><textarea value={estoqueFormulario.observacoes} onChange={(e) => atualizarEstoque("observacoes", e.target.value)} rows={4} className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring" /></div></div><DialogFooter><Button variant="outline" onClick={() => setDialogEstoque(false)}>Cancelar</Button><Button onClick={() => void salvarEstoque()} disabled={salvando}>{salvando ? "Registrando entrada..." : "Registrar entrada"}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={Boolean(estoqueEditando)} onOpenChange={(open) => !open && setEstoqueEditando(null)}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Corrigir registro físico</DialogTitle></DialogHeader>{estoqueEditando && <div className="space-y-4 py-2"><div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 text-sm"><p className="font-semibold">{equipamentoDetalhe?.nome ?? "Equipamento"}</p><p className="mt-1 text-muted-foreground">Apenas informações cadastrais serão alteradas. O saldo e o histórico operacional permanecerão intactos.</p></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Identificação</Label><Input value={estoqueEdicaoFormulario.identificacao ?? ""} onChange={(e) => setEstoqueEdicaoFormulario((atual) => ({ ...atual, identificacao: e.target.value }))} /></div><div className="space-y-2"><Label>Patrimônio</Label><Input value={estoqueEdicaoFormulario.patrimonio ?? ""} onChange={(e) => setEstoqueEdicaoFormulario((atual) => ({ ...atual, patrimonio: e.target.value }))} /></div><div className="space-y-2"><Label>Serial</Label><Input value={estoqueEdicaoFormulario.serial ?? ""} onChange={(e) => setEstoqueEdicaoFormulario((atual) => ({ ...atual, serial: e.target.value }))} /></div><div className="space-y-2"><Label>Documento de referência</Label><Input value={estoqueEdicaoFormulario.referencia_documento ?? ""} onChange={(e) => setEstoqueEdicaoFormulario((atual) => ({ ...atual, referencia_documento: e.target.value }))} /></div></div><div className="space-y-2"><Label>Observações</Label><textarea value={estoqueEdicaoFormulario.observacoes ?? ""} onChange={(e) => setEstoqueEdicaoFormulario((atual) => ({ ...atual, observacoes: e.target.value }))} rows={4} className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring" /></div></div>}<DialogFooter><Button variant="outline" onClick={() => setEstoqueEditando(null)} disabled={salvando}>Cancelar</Button><Button onClick={() => void salvarEdicaoEstoque()} disabled={salvando}>{salvando ? "Salvando..." : "Salvar correção"}</Button></DialogFooter></DialogContent></Dialog>
   </>;
 }
