@@ -1,4 +1,5 @@
 import { clienteFaceApiRepo } from "@/services/cliente-face-api-repo";
+import { getDB } from "@/db/db";
 
 const STORAGE_KEY = "almoxarifado.face-api.config.v1";
 const DEFAULT_API_URL = "http://127.0.0.1:8767";
@@ -202,10 +203,15 @@ export async function criarClienteFaceApi(
 export async function listarSubjectsFaceApi(projetoId: string) {
   const cliente = await clienteFaceApiRepo.obter(projetoId);
   if (!cliente) throw new Error("Este projeto ainda não possui client facial.");
-  const body = await fetchAdmin(
+  const body = (await fetchAdmin(
     `/v1/experimental/clients/${encodeURIComponent(cliente.client_id)}/subjects`,
-  );
-  return strings(body.subject_ids ?? body.subjects);
+  )) as unknown;
+  if (Array.isArray(body)) return strings(body);
+  if (body && typeof body === "object") {
+    const objeto = body as Record<string, unknown>;
+    return strings(objeto.subject_ids ?? objeto.subjects);
+  }
+  return [];
 }
 export async function autorizarSubjectFaceApi(projetoId: string, subjectId: string) {
   const id = subjectId.trim();
@@ -220,12 +226,34 @@ export async function autorizarSubjectFaceApi(projetoId: string, subjectId: stri
     body: JSON.stringify({ subject_ids: [...atuais, id] }),
   });
 }
+async function sincronizarSubjectsFaceApi(projetoId: string, subjectIds: string[]) {
+  const cliente = await clienteFaceApiRepo.obter(projetoId);
+  if (!cliente) throw new Error("Este projeto ainda não possui client facial ativo.");
+  const ids = strings(subjectIds);
+  await fetchAdmin(`/v1/experimental/clients/${encodeURIComponent(cliente.client_id)}/subjects`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subject_ids: ids }),
+  });
+  return ids.length;
+}
+
+export async function sincronizarTodosFuncionariosComClienteFaceApi(projetoId: string) {
+  const cliente = await clienteFaceApiRepo.obter(projetoId);
+  if (!cliente) return 0;
+  const funcionarios = await getDB().funcionarios.where("projeto_id").equals(projetoId).toArray();
+  return sincronizarSubjectsFaceApi(
+    projetoId,
+    funcionarios.map((funcionario) => funcionario.id),
+  );
+}
+
 export async function sincronizarFuncionarioComClienteFaceApi(
   projetoId: string,
-  funcionarioId: string,
+  _funcionarioId: string,
 ) {
   if (await clienteFaceApiRepo.obter(projetoId))
-    await autorizarSubjectFaceApi(projetoId, funcionarioId);
+    await sincronizarTodosFuncionariosComClienteFaceApi(projetoId);
 }
 export async function atualizarEscoposClienteFaceApi(projetoId: string, scopes: string[]) {
   const cliente = await clienteFaceApiRepo.obter(projetoId);

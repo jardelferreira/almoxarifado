@@ -67,8 +67,12 @@ function adicionarRequisito(
   requisitos: RequisitoValidacaoTransacao[],
   funcionario: Pick<Funcionario, "id" | "nome" | "pin_hash" | "pin_salt" | "pin_iteracoes">,
   papel: PapelValidacaoTransacao,
+  exigirPin: boolean,
 ) {
-  if (funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes) {
+  if (
+    !exigirPin ||
+    (funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes)
+  ) {
     requisitos.push({ funcionario_id: funcionario.id, funcionario_nome: funcionario.nome, papel });
   }
 }
@@ -92,20 +96,22 @@ export async function obterRequisitosValidacaoTransacao(
   if (!configuracao.seguranca.exigir_validacao_transacoes_equipamentos) {
     return [];
   }
+  const exigirPin =
+    configuracao.seguranca.metodo_validacao_transacoes_equipamentos === "PIN";
   const db = getDB();
   const requisitos: RequisitoValidacaoTransacao[] = [];
 
   if (movimento.tipo_origem === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.origem_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "ORIGEM");
+      adicionarRequisito(requisitos, funcionario, "ORIGEM", exigirPin);
     }
   }
 
   if (movimento.tipo_destino === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.destino_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "DESTINO");
+      adicionarRequisito(requisitos, funcionario, "DESTINO", exigirPin);
     }
   }
 
