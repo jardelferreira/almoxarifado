@@ -248,13 +248,22 @@ export const criarProjetoNuvem = createServerFn({ method: "POST" })
       const controleKey = chaveControle(data.projetoId);
       const atual = await env.ALMOXARIFADO_BUCKET.head(controleKey);
       if (!atual) throw new Error("O controle remoto do projeto não foi encontrado.");
+      const estadoAtual = await env.ALMOXARIFADO_BUCKET.head(chaveEstado(data.projetoId));
       const novo = await rotacionarControle(controle, data.senha);
       const salvo = await env.ALMOXARIFADO_BUCKET.put(controleKey, JSON.stringify(novo.controle), {
         onlyIf: { etagMatches: normalizarEtag(atual.httpEtag) ?? "" },
         httpMetadata: { contentType: "application/json; charset=utf-8" },
       });
       if (!salvo) throw new Error("CONFLITO_NUVEM: o controle remoto mudou durante a troca da senha.");
-      return { chaveRecuperacao: novo.chaveRecuperacao };
+      return {
+        chaveRecuperacao: novo.chaveRecuperacao,
+        estado: {
+          existe: Boolean(estadoAtual),
+          etag: normalizarEtag(estadoAtual?.httpEtag),
+          atualizadoEm: estadoAtual?.uploaded?.toISOString() ?? null,
+          tamanho: estadoAtual?.size ?? 0,
+        },
+      };
     }
     if (data.operacao === "gerar_recuperacao") {
       await autorizar(data.projetoId, data.senha);
