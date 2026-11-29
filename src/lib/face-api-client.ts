@@ -1,4 +1,5 @@
 import { clienteFaceApiRepo } from "@/services/cliente-face-api-repo";
+import { getDB } from "@/db/db";
 
 const STORAGE_KEY = "almoxarifado.face-api.config.v1";
 const DEFAULT_API_URL = "http://127.0.0.1:8767";
@@ -379,6 +380,8 @@ export async function cadastrarBiometriaFacial(
     cliente.api_key,
   );
   if (!response.ok) throw new Error(erroHttp(response.status));
+  // Mantém no PWA apenas o status do cadastro, nunca imagens ou templates.
+  await getDB().funcionarios.update(subjectId, { biometria_facial_cadastrada: true });
   return {
     subjectId,
     enrolledImages:
