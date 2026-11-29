@@ -65,14 +65,12 @@ export function Combobox({
           variant="outline"
           role="combobox"
           className={cn(
-            "h-11 w-full justify-between border-border bg-background px-3 text-base font-medium text-foreground shadow-sm transition-colors hover:border-primary/60 hover:bg-muted/20 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/20 [&>span]:text-foreground [&>span]:data-[placeholder]:text-muted-foreground",
+            "h-11 w-full justify-between border-border bg-background px-3 text-base font-medium text-foreground shadow-sm transition-colors hover:border-primary/60 hover:bg-muted/20 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/20 [&>span]:text-foreground",
             className,
           )}
           disabled={disabled}
         >
-          <span className={cn("truncate", !atual && "text-muted-foreground")}>
-            {atual ? atual.label : placeholder}
-          </span>
+          <span className="truncate text-foreground">{atual ? atual.label : placeholder}</span>
           <ChevronsUpDown className="size-4 opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -89,7 +87,10 @@ export function Combobox({
               value={busca}
               onValueChange={setBusca}
             />
-            <CommandList className="max-h-[min(22rem,calc(100vh-10rem))] overscroll-contain [scrollbar-gutter:stable]">
+            <CommandList
+              className="min-h-0 max-h-[min(24rem,calc(100vh-10rem))] overscroll-contain [scrollbar-gutter:stable] [touch-action:pan-y]"
+              onWheel={(event) => event.stopPropagation()}
+            >
               {opcoesFiltradas.length === 0 && <CommandEmpty>{vazio}</CommandEmpty>}
               <CommandGroup>
                 {allowClear && !busca.trim() && (
@@ -128,7 +129,7 @@ export function Combobox({
                       </span>
                       {o.hint && (
                         <span
-                          className="mt-0.5 block whitespace-normal break-words text-sm leading-5 text-muted-foreground"
+                          className="mt-0.5 block whitespace-normal break-words text-sm font-medium leading-5 text-foreground"
                           title={o.hint}
                         >
                           {o.hint}
