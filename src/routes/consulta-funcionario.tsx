@@ -2,11 +2,14 @@ import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   ClipboardList,
   Loader2,
   LockKeyhole,
   PackageCheck,
   Search,
+  Settings2,
   ShieldCheck,
   UserRound,
 } from "lucide-react";
@@ -15,6 +18,13 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -22,6 +32,8 @@ import {
   consultarPainelFuncionario,
   atualizarPinPainelFuncionario,
 } from "@/lib/painel-funcionarios-r2";
+import { consultarConfiguracaoPush } from "@/lib/push-notifications-r2";
+import { ativarPush, desativarPush, verificarSuportePush } from "@/lib/push-client";
 import {
   criptografarPainelFuncionario,
   descriptografarPainelFuncionario,
@@ -64,6 +76,11 @@ function ConsultaFuncionarioPage() {
   const [novoPin, setNovoPin] = useState("");
   const [confirmacaoPin, setConfirmacaoPin] = useState("");
   const [salvandoPin, setSalvandoPin] = useState(false);
+  const [pushConfigurado, setPushConfigurado] = useState(false);
+  const [pushChavePublica, setPushChavePublica] = useState<string | null>(null);
+  const [pushPermissao, setPushPermissao] = useState<NotificationPermission | "indisponivel">("indisponivel");
+  const [pushAtivo, setPushAtivo] = useState(false);
+  const [gerenciandoPush, setGerenciandoPush] = useState(false);
 
   const consultar = async () => {
     const cpfNormalizado = normalizarCpf(cpf);
@@ -102,12 +119,46 @@ function ConsultaFuncionarioPage() {
       );
       setDados(protegido);
       setPin("");
+      const push = await consultarConfiguracaoPush();
+      setPushConfigurado(push.configurado);
+      setPushChavePublica(push.chavePublica);
+      const suportePush = verificarSuportePush();
+      const permissao = suportePush.suportado ? Notification.permission : "indisponivel";
+      setPushPermissao(permissao);
+      const inscricao = suportePush.suportado
+        ? await navigator.serviceWorker.ready.then((registro) => registro.pushManager.getSubscription())
+        : null;
+      setPushAtivo(permissao === "granted" && inscricao !== null);
       toast.success("Ficha carregada com segurança.");
     } catch (error) {
       setDados(null);
       toast.error(error instanceof Error ? error.message : "Não foi possível consultar a ficha.");
     } finally {
       setCarregando(false);
+    }
+  };
+
+  const alternarPush = async () => {
+    if (!projeto || !cpfHash || !pushConfigurado) return;
+    try {
+      setGerenciandoPush(true);
+      if (pushAtivo) {
+        await desativarPush(projeto);
+        setPushAtivo(false);
+        toast.success("Notificações desativadas neste dispositivo.");
+      } else {
+        if (!pushChavePublica) throw new Error("A chave pública de notificações não está configurada.");
+        // Não faça uma chamada assíncrona antes daqui: em navegadores móveis,
+        // isso pode invalidar o gesto que autoriza Notification.requestPermission().
+        await ativarPush({ projetoId: projeto, cpfHash, chavePublica: pushChavePublica });
+        setPushAtivo(true);
+        setPushPermissao("granted");
+        toast.success("Notificações ativadas para esta ficha.");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar as notificações.");
+    } finally {
+      setGerenciandoPush(false);
     }
   };
 
@@ -142,7 +193,15 @@ function ConsultaFuncionarioPage() {
         dados,
       );
       await atualizarPinPainelFuncionario({
-        data: { projetoId: projeto, cpfHash, pinAtualHash, ...novoHash, ...protegido },
+        data: {
+          projetoId: projeto,
+          cpfHash,
+          pinAtualHash,
+          pinHash: novoHash.pin_hash,
+          pinSalt: novoHash.pin_salt,
+          pinIteracoes: novoHash.pin_iteracoes,
+          ...protegido,
+        },
       });
       setStatusPin("COM_PIN");
       setPinAtualGerenciamento("");
@@ -171,10 +230,6 @@ function ConsultaFuncionarioPage() {
             <h1 className="mt-2 font-display text-2xl font-bold tracking-tight sm:text-3xl">
               Minha ficha de almoxarifado
             </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-              Consulte os equipamentos em seu nome e o histórico de materiais movimentados para
-              você.
-            </p>
           </div>
         </header>
 
@@ -253,6 +308,11 @@ function ConsultaFuncionarioPage() {
             setNovoPin={setNovoPin}
             setConfirmacaoPin={setConfirmacaoPin}
             onGerenciarPin={() => void gerenciarPin()}
+            pushConfigurado={pushConfigurado}
+            pushPermissao={pushPermissao}
+            pushAtivo={pushAtivo}
+            gerenciandoPush={gerenciandoPush}
+            onAlternarPush={() => void alternarPush()}
           />
         )}
       </div>
@@ -274,6 +334,11 @@ function FichaResultado({
   setNovoPin,
   setConfirmacaoPin,
   onGerenciarPin,
+  pushConfigurado,
+  pushPermissao,
+  pushAtivo,
+  gerenciandoPush,
+  onAlternarPush,
 }: {
   dados: PainelFuncionarioDados;
   modo: ModoConsulta;
@@ -288,12 +353,19 @@ function FichaResultado({
   setNovoPin: (valor: string) => void;
   setConfirmacaoPin: (valor: string) => void;
   onGerenciarPin: () => void;
+  pushConfigurado: boolean;
+  pushPermissao: NotificationPermission | "indisponivel";
+  pushAtivo: boolean;
+  gerenciandoPush: boolean;
+  onAlternarPush: () => void;
 }) {
+  const [configuracoesAbertas, setConfiguracoesAbertas] = useState(false);
+
   return (
     <div className="space-y-5">
       <Card className="border-l-4 border-l-emerald-500 shadow-sm">
-        <CardContent className="grid gap-4 p-5 sm:grid-cols-3 sm:p-6">
-          <div className="sm:col-span-2">
+        <CardContent className="grid gap-4 p-5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">
+          <div>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Funcionário</p>
             <p className="text-xl font-bold sm:text-2xl">{dados.funcionario.nome}</p>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -306,103 +378,138 @@ function FichaResultado({
                 .join(" · ") || "Dados cadastrais"}
             </p>
           </div>
-          <div className="flex items-end justify-start sm:justify-end">
-            <Button variant="outline" onClick={onNovaConsulta}>
+          <div className="flex flex-col gap-2 sm:items-end">
+            <Button variant="outline" onClick={() => setConfiguracoesAbertas(true)}>
+              <Settings2 className="size-4" /> Configurações
+            </Button>
+            <Button variant="ghost" onClick={onNovaConsulta}>
               Nova consulta
             </Button>
           </div>
         </CardContent>
       </Card>
       {statusPin && (
-        <Card className="border-l-4 border-l-violet-500 shadow-sm">
-          <CardHeader className="border-b bg-violet-500/[0.04]">
-            <div className="flex items-start gap-3">
-              <div className="rounded-xl bg-violet-500/10 p-2.5 text-violet-700">
-                <LockKeyhole className="size-5" />
+        statusPin === "SEM_PIN" ? (
+          <Card className="border-l-4 border-l-violet-500 shadow-sm">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="flex items-start gap-3">
+                <div className="rounded-xl bg-violet-500/10 p-2.5 text-violet-700">
+                  <LockKeyhole className="size-5" />
+                </div>
+                <div>
+                  <h2 className="font-semibold">Proteja sua ficha com um PIN</h2>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    O PIN ajuda a proteger consultas e transações realizadas em seu nome.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="font-semibold">Gerenciar PIN de segurança</h2>
-                <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                  {statusPin === "SEM_PIN"
-                    ? "Seu cadastro ainda não possui PIN. Crie um para proteger consultas futuras."
-                    : "Para alterar o PIN, confirme o PIN atual e informe o novo código duas vezes."}
-                </p>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4 p-5 sm:p-6">
-            {statusPin === "COM_PIN" && (
-              <label className="block space-y-2">
-                <span className="text-sm font-medium">PIN atual</span>
-                <Input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  maxLength={8}
-                  value={pinAtual}
-                  onChange={(event) =>
-                    setPinAtual(event.target.value.replace(/\D/g, "").slice(0, 8))
-                  }
-                  placeholder="Informe o PIN atual"
-                  className="h-11"
-                />
-              </label>
-            )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block space-y-2">
-                <span className="text-sm font-medium">
-                  {statusPin === "SEM_PIN" ? "Criar PIN" : "Novo PIN"}
-                </span>
-                <Input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={8}
-                  value={novoPin}
-                  onChange={(event) =>
-                    setNovoPin(event.target.value.replace(/\D/g, "").slice(0, 8))
-                  }
-                  placeholder="4 a 8 números"
-                  className="h-11"
-                />
-              </label>
-              <label className="block space-y-2">
-                <span className="text-sm font-medium">Confirmar PIN</span>
-                <Input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="new-password"
-                  maxLength={8}
-                  value={confirmacaoPin}
-                  onChange={(event) =>
-                    setConfirmacaoPin(event.target.value.replace(/\D/g, "").slice(0, 8))
-                  }
-                  placeholder="Repita o PIN"
-                  className="h-11"
-                />
-              </label>
-            </div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs leading-5 text-muted-foreground">
-                O PIN é armazenado somente como hash seguro. A atualização é sincronizada
-                automaticamente com o painel publicado.
-              </p>
-              <Button
-                onClick={onGerenciarPin}
-                disabled={salvandoPin || !novoPin || !confirmacaoPin}
-                className="shrink-0"
-              >
-                {salvandoPin ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="size-4" />
-                )}
-                {statusPin === "SEM_PIN" ? "Criar PIN" : "Confirmar alteração"}
+              <Button variant="outline" onClick={() => setConfiguracoesAbertas(true)} className="shrink-0">
+                <ShieldCheck className="size-4" /> Cadastrar PIN
               </Button>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        ) : null
       )}
+      <Dialog open={configuracoesAbertas} onOpenChange={setConfiguracoesAbertas}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Configurações da ficha</DialogTitle>
+            <DialogDescription>
+              Gerencie a proteção da sua ficha e os avisos deste projeto.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-5">
+            {statusPin && (
+              <section className="rounded-xl border border-violet-200 bg-violet-500/[0.04] p-4 sm:p-5">
+                <div className="flex items-start gap-3">
+                  <LockKeyhole className="mt-0.5 size-5 shrink-0 text-violet-700" />
+                  <div>
+                    <h2 className="font-semibold">{statusPin === "SEM_PIN" ? "Cadastrar PIN" : "Alterar PIN"}</h2>
+                    <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                      O PIN é armazenado somente como hash seguro e protege consultas e transações em seu nome.
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 space-y-4">
+                  {statusPin === "COM_PIN" && (
+                    <label className="block space-y-2">
+                      <span className="text-sm font-medium">PIN atual</span>
+                      <Input
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="current-password"
+                        maxLength={8}
+                        value={pinAtual}
+                        onChange={(event) => setPinAtual(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                        placeholder="Informe o PIN atual"
+                        className="h-11"
+                      />
+                    </label>
+                  )}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block space-y-2">
+                      <span className="text-sm font-medium">{statusPin === "SEM_PIN" ? "Criar PIN" : "Novo PIN"}</span>
+                      <Input
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="new-password"
+                        maxLength={8}
+                        value={novoPin}
+                        onChange={(event) => setNovoPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                        placeholder="4 a 8 números"
+                        className="h-11"
+                      />
+                    </label>
+                    <label className="block space-y-2">
+                      <span className="text-sm font-medium">Confirmar PIN</span>
+                      <Input
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="new-password"
+                        maxLength={8}
+                        value={confirmacaoPin}
+                        onChange={(event) => setConfirmacaoPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
+                        placeholder="Repita o PIN"
+                        className="h-11"
+                      />
+                    </label>
+                  </div>
+                  <Button onClick={onGerenciarPin} disabled={salvandoPin || !novoPin || !confirmacaoPin} className="w-full">
+                    {salvandoPin ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                    {statusPin === "SEM_PIN" ? "Criar PIN" : "Confirmar alteração"}
+                  </Button>
+                </div>
+              </section>
+            )}
+            <section className="rounded-xl border border-sky-200 bg-sky-500/[0.04] p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                {pushAtivo ? <Bell className="mt-0.5 size-5 shrink-0 text-sky-700" /> : <BellOff className="mt-0.5 size-5 shrink-0 text-sky-700" />}
+                <div>
+                  <h2 className="font-semibold">Avisos da sua ficha</h2>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    {!pushConfigurado
+                      ? "As notificações ainda não foram configuradas pelo almoxarifado."
+                      : pushPermissao === "denied"
+                        ? "A permissão está bloqueada neste navegador. Autorize as notificações nas configurações do site."
+                        : pushPermissao === "indisponivel"
+                          ? "Este navegador ou modo de acesso não oferece suporte a notificações push."
+                          : "Receba avisos importantes deste projeto neste dispositivo."}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant={pushAtivo ? "outline" : "default"}
+                onClick={onAlternarPush}
+                disabled={!pushConfigurado || gerenciandoPush || pushPermissao === "denied" || pushPermissao === "indisponivel"}
+                className="mt-4 w-full"
+              >
+                {gerenciandoPush ? <Loader2 className="size-4 animate-spin" /> : pushAtivo ? <BellOff className="size-4" /> : <Bell className="size-4" />}
+                {pushAtivo ? "Desativar avisos" : "Ativar avisos"}
+              </Button>
+            </section>
+          </div>
+        </DialogContent>
+      </Dialog>
       {painelDesatualizado(dados.atualizado_em) && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
           <AlertTriangle className="mt-0.5 size-5 shrink-0" />
@@ -448,6 +555,10 @@ function FichaResultado({
                           "Sem marca ou modelo"}
                       </p>
                       <p className="mt-2 text-sm">{item.identificacao}</p>
+                      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                        <Badge variant="outline">Equipe proprietária: {item.equipe_proprietaria ?? "Projeto inteiro"}</Badge>
+                        <Badge variant="outline">Proprietário: {item.proprietario ?? "Não informado"}</Badge>
+                      </div>
                     </div>
                     <Badge variant="outline">Quantidade: {item.quantidade}</Badge>
                   </div>
