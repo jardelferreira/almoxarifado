@@ -1,4 +1,5 @@
 import { DocumentoTipo } from "./documento";
+import type { MetodoValidacaoTransacao } from "./validacao-transacao";
 export type ConfiguracaoModulos = {
   materiais: boolean;
   equipamentos: boolean;
@@ -33,6 +34,31 @@ export type ConfiguracaoInventario = {
   ajustar_automaticamente: boolean;
 };
 
+export type ConfiguracaoSeguranca = {
+  /** Exige validação dos participantes nas movimentações de equipamentos. */
+  exigir_validacao_transacoes_equipamentos: boolean;
+  /** Método escolhido para a validação quando novos módulos estiverem disponíveis. */
+  metodo_validacao_transacoes_equipamentos: MetodoValidacaoTransacao;
+};
+
+export type ConfiguracaoFaceApiCliente = {
+  client_id: string;
+  display_name: string;
+  api_key: string;
+  scopes: string[];
+  revoked: boolean;
+  created_at?: string;
+};
+
+/** Configuração operacional compartilhável do provedor facial.
+ * A chave administrativa nunca pertence a este objeto. */
+export type ConfiguracaoFaceApi = {
+  api_url: string;
+  client_id_ativo: string;
+  clientes: ConfiguracaoFaceApiCliente[];
+  subject_ids_autorizados: string[];
+};
+
 export interface Configuracao {
   id: string;
   projeto_id: string;
@@ -40,6 +66,8 @@ export interface Configuracao {
   documentos: ConfiguracaoDocumentos;
   estoque: ConfiguracaoEstoque;
   inventario: ConfiguracaoInventario;
+  seguranca: ConfiguracaoSeguranca;
+  face_api: ConfiguracaoFaceApi;
   casas_decimais: number;
   criado_em: string;
   atualizado_em: string;
@@ -79,6 +107,16 @@ export function criarConfiguracaoPadrao(
       permitir_inventario_parcial: true,
       exigir_responsavel: false,
       ajustar_automaticamente: false,
+    },
+    seguranca: {
+      exigir_validacao_transacoes_equipamentos: false,
+      metodo_validacao_transacoes_equipamentos: "PIN",
+    },
+    face_api: {
+      api_url: "http://127.0.0.1:8767",
+      client_id_ativo: "",
+      clientes: [],
+      subject_ids_autorizados: [],
     },
     casas_decimais: 2,
     criado_em: criadoEm,
