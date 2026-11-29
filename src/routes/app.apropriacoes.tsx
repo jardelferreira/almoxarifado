@@ -50,6 +50,13 @@ import { num } from "@/utils/format";
 import { HistoricoEquipamento } from "@/components/equipamentos/HistoricoEquipamento";
 import { construirHistoricoEquipamento } from "@/services/equipamentos/historico";
 import { gerarRelatorioEquipamento } from "@/services/equipamentos/relatorio-equipamento";
+import { ValidarTransacaoDialog } from "@/components/equipamentos/ValidarTransacaoDialog";
+import {
+    obterRequisitosValidacaoTransacao,
+    type RascunhoMovimentacaoValidavel,
+    type RequisitoValidacaoTransacao,
+} from "@/services/equipamentos/validacao-transacoes";
+import type { ValidacaoTransacaoEntrada } from "@/types";
 
 export const Route = createFileRoute("/app/apropriacoes")({
     ssr: false,
@@ -85,6 +92,10 @@ export function ApropriacoesPage() {
     const [quantidadeOperacao, setQuantidadeOperacao] = useState("1");
     const [quantidadeDevolucao, setQuantidadeDevolucao] = useState("1");
     const [salvando, setSalvando] = useState(false);
+    const [dialogValidacao, setDialogValidacao] = useState(false);
+    const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(null);
+    const [requisitosValidacao, setRequisitosValidacao] = useState<RequisitoValidacaoTransacao[]>([]);
+    const [acaoPendente, setAcaoPendente] = useState<"APROPRIAR" | "DEVOLVER" | null>(null);
 
     const dados = useLiveQuery(async () => {
         if (!projetoId) return null;
@@ -166,6 +177,8 @@ export function ApropriacoesPage() {
                 item.estoque.patrimonio,
                 item.estoque.identificacao,
                 item.estoque.serial,
+                dados.empresas.find((empresa) => empresa.id === item.estoque.empresa_id)?.nome,
+                dados.equipes.find((equipe) => equipe.id === item.estoque.equipe_id)?.nome,
                 item.apropriacoes.map((apropriacao) => apropriacao.funcionario.nome).join(" "),
             ]
                 .join(" ")
@@ -219,7 +232,7 @@ export function ApropriacoesPage() {
         setDialogApropriar(true);
     };
 
-    const salvarApropriacao = async () => {
+    const salvarApropriacao = async (validacao: ValidacaoTransacaoEntrada[] = []) => {
         if (!projetoId || !selecionado || !funcionarioId) {
             toast.error("Selecione um funcionário.");
             return;
@@ -262,8 +275,43 @@ export function ApropriacoesPage() {
                 throw new Error(`Quantidade indisponível no Almoxarifado. Disponível: ${estadoAtual.almoxarifado}.`);
             }
 
+            const almoxarifadoId = await obterAlmoxarifadoId(projetoId);
+            const movimentosValidaveis: RascunhoMovimentacaoValidavel[] = [
+                ...(!equipamentoQuantitativo && responsavelAtualId && responsavelAtualId !== funcionarioId
+                    ? [{
+                        projeto_id: projetoId,
+                        tipo: "DEVOLUCAO" as const,
+                        tipo_origem: "FUNCIONARIO" as const,
+                        origem_id: responsavelAtualId,
+                        tipo_destino: "EQUIPE" as const,
+                        destino_id: almoxarifadoId,
+                    }]
+                    : []),
+                {
+                    projeto_id: projetoId,
+                    tipo: "SAIDA" as const,
+                    tipo_origem: "EQUIPE" as const,
+                    origem_id: almoxarifadoId,
+                    tipo_destino: "FUNCIONARIO" as const,
+                    destino_id: funcionarioId,
+                },
+            ];
+            if (validacao.length === 0) {
+                const requisitos = (await Promise.all(
+                    movimentosValidaveis.map((movimento) => obterRequisitosValidacaoTransacao(movimento)),
+                )).flat().filter((requisito, indice, lista) =>
+                    lista.findIndex((item) => `${item.funcionario_id}:${item.papel}` === `${requisito.funcionario_id}:${requisito.papel}`) === indice,
+                );
+                if (requisitos.length > 0) {
+                    setMovimentoPendente(movimentosValidaveis.at(-1) ?? null);
+                    setRequisitosValidacao(requisitos);
+                    setAcaoPendente("APROPRIAR");
+                    setDialogValidacao(true);
+                    return;
+                }
+            }
+
             if (!equipamentoQuantitativo && responsavelAtualId && responsavelAtualId !== funcionarioId) {
-                const almoxarifadoId = await obterAlmoxarifadoId(projetoId);
                 await movimentacoesEquipamentosRepo.salvar({
                     projeto_id: projetoId,
                     estoque_equipamento_id: selecionado.estoque.id,
@@ -276,10 +324,10 @@ export function ApropriacoesPage() {
                     data: new Date().toISOString().slice(0, 10),
                     referencia_documento: null,
                     observacoes: "Troca de responsável pela Central de Apropriações.",
+                    validacao,
                 });
             }
 
-            const almoxarifadoId = await obterAlmoxarifadoId(projetoId);
             await movimentacoesEquipamentosRepo.salvar({
                 projeto_id: projetoId,
                 estoque_equipamento_id: selecionado.estoque.id,
@@ -292,13 +340,16 @@ export function ApropriacoesPage() {
                 data: new Date().toISOString().slice(0, 10),
                 referencia_documento: null,
                 observacoes: "Apropriação realizada pela Central de Apropriações.",
+                validacao,
             });
 
             toast.success(`Equipamento apropriado para ${funcionario.nome}.`);
             setDialogApropriar(false);
             setSelecionado(null);
+            return true;
         } catch (error) {
             toast.error(error instanceof Error ? error.message : "Não foi possível apropriar o equipamento.");
+            return false;
         } finally {
             setSalvando(false);
         }
@@ -315,7 +366,7 @@ export function ApropriacoesPage() {
         setDialogDevolver(true);
     };
 
-    const removerApropriacao = async () => {
+    const removerApropriacao = async (validacao: ValidacaoTransacaoEntrada[] = []) => {
         const alvo = alvoDevolucao;
 
         if (!projetoId || !alvo || !funcionarioDevolucaoId) return;
@@ -339,6 +390,24 @@ export function ApropriacoesPage() {
             }
 
             const almoxarifadoId = await obterAlmoxarifadoId(projetoId);
+            const movimentoValidavel = {
+                projeto_id: projetoId,
+                tipo: "DEVOLUCAO" as const,
+                tipo_origem: "FUNCIONARIO" as const,
+                origem_id: funcionarioDevolucaoId,
+                tipo_destino: "EQUIPE" as const,
+                destino_id: almoxarifadoId,
+            };
+            if (validacao.length === 0) {
+                const requisitos = await obterRequisitosValidacaoTransacao(movimentoValidavel);
+                if (requisitos.length > 0) {
+                    setMovimentoPendente(movimentoValidavel);
+                    setRequisitosValidacao(requisitos);
+                    setAcaoPendente("DEVOLVER");
+                    setDialogValidacao(true);
+                    return;
+                }
+            }
 
             await movimentacoesEquipamentosRepo.salvar({
                 projeto_id: projetoId,
@@ -352,6 +421,7 @@ export function ApropriacoesPage() {
                 data: new Date().toISOString().slice(0, 10),
                 referencia_documento: null,
                 observacoes: "Remoção da apropriação pela Central de Apropriações.",
+                validacao,
             });
 
             toast.success(
@@ -362,12 +432,14 @@ export function ApropriacoesPage() {
             setAlvoDevolucao(null);
             setFuncionarioDevolucaoId(null);
             setSelecionado(null);
+            return true;
         } catch (error) {
             toast.error(
                 error instanceof Error
                     ? error.message
                     : "Não foi possível remover a apropriação.",
             );
+            return false;
         } finally {
             setSalvando(false);
         }
@@ -380,6 +452,12 @@ export function ApropriacoesPage() {
         const equipe = selecionado.responsavel
             ? equipeDoFuncionario.get(selecionado.responsavel.id) ?? "Sem equipe"
             : "Almoxarifado";
+        const equipeProprietaria = dados.equipes.find(
+            (item) => item.id === selecionado.estoque.equipe_id,
+        )?.nome ?? "Projeto inteiro";
+        const proprietario = dados.empresas.find(
+            (item) => item.id === selecionado.estoque.empresa_id,
+        )?.nome ?? "Proprietário não localizado";
 
         try {
             gerarRelatorioEquipamento({
@@ -388,6 +466,8 @@ export function ApropriacoesPage() {
                 categoria,
                 responsavel: selecionado.responsavel,
                 equipe,
+                equipeProprietaria,
+                proprietario,
                 status: selecionado.status,
                 movimentacoes: dados.movimentacoes.filter(
                     (movimento) => movimento.estoque_equipamento_id === selecionado.estoque.id,
@@ -488,7 +568,7 @@ export function ApropriacoesPage() {
                                     <th className="px-4 py-3 font-semibold">Equipamento</th>
                                     <th className="px-4 py-3 font-semibold">Identificação</th>
                                     <th className="px-4 py-3 font-semibold">Responsável</th>
-                                    <th className="px-4 py-3 font-semibold">Equipe</th>
+                                    <th className="px-4 py-3 font-semibold">Origem / proprietários</th>
                                     <th className="px-4 py-3 font-semibold">Status</th>
                                     <th className="w-12 px-4 py-3" aria-label="Ações" />
                                 </tr>
@@ -508,7 +588,10 @@ export function ApropriacoesPage() {
                                                 <div className="space-y-1">{item.apropriacoes.slice(0, 2).map((apropriacao) => <div key={apropriacao.funcionario.id}>{apropriacao.funcionario.nome} <span className="text-xs text-muted-foreground">({apropriacao.quantidade})</span></div>)}{item.apropriacoes.length > 2 && <div className="text-xs text-muted-foreground">+{item.apropriacoes.length - 2} responsáveis</div>}</div>
                                             ) : <span className="text-muted-foreground">Não apropriado</span>}
                                         </td>
-                                        <td className="px-4 py-3 text-muted-foreground">{item.apropriacoes.length > 0 ? "Ver apropriações" : "Almoxarifado"}</td>
+                                        <td className="px-4 py-3">
+                                            <p className="font-medium">{dados.equipes.find((equipe) => equipe.id === item.estoque.equipe_id)?.nome ?? "Projeto inteiro"}</p>
+                                            <p className="text-xs text-muted-foreground">{dados.empresas.find((empresa) => empresa.id === item.estoque.empresa_id)?.nome ?? "Proprietário não localizado"}</p>
+                                        </td>
                                         <td className="px-4 py-3"><StatusBadge status={item.status} /></td>
                                         <td className="px-4 py-3">
                                             <div className="flex items-center justify-end gap-2">
@@ -572,6 +655,10 @@ export function ApropriacoesPage() {
                                     <div className="mt-3 flex items-center gap-2 text-sm">
                                         <UserRound className="size-4 text-muted-foreground" aria-hidden="true" />
                                         <span>{item.apropriacoes.length > 0 ? `${item.apropriacoes.length} responsável(is) · ${item.estado.apropriado} em uso` : "Não apropriado"}</span>
+                                    </div>
+                                    <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                                        <Badge variant="outline">Equipe: {dados.equipes.find((equipe) => equipe.id === item.estoque.equipe_id)?.nome ?? "Projeto inteiro"}</Badge>
+                                        <Badge variant="outline">Proprietário: {dados.empresas.find((empresa) => empresa.id === item.estoque.empresa_id)?.nome ?? "Não localizado"}</Badge>
                                     </div>
                                 </button>
                                 <div className="mt-4">
@@ -652,6 +739,8 @@ export function ApropriacoesPage() {
                                     <Info label="Identificação" value={selecionado.estoque.identificacao} />
                                     <Info label="Número de série" value={selecionado.estoque.serial} />
                                     <Info label="Vínculo" value={selecionado.estoque.vinculo} />
+                                    <Info label="Equipe proprietária" value={dados.equipes.find((equipe) => equipe.id === selecionado.estoque.equipe_id)?.nome ?? "Projeto inteiro"} />
+                                    <Info label="Proprietário" value={dados.empresas.find((empresa) => empresa.id === selecionado.estoque.empresa_id)?.nome} />
                                 </InfoSection>
 
                                 <InfoSection title="Cadastro">
@@ -697,6 +786,7 @@ export function ApropriacoesPage() {
                         <div className="rounded-lg border bg-muted/20 p-3">
                             <p className="font-medium">{selecionado?.equipamento.nome}</p>
                             <p className="text-xs text-muted-foreground">{selecionado?.estoque.patrimonio || selecionado?.estoque.identificacao || selecionado?.estoque.serial || "Sem identificação"}</p>
+                            <p className="mt-1 text-xs font-medium text-foreground">Equipe: {dados.equipes.find((equipe) => equipe.id === selecionado?.estoque.equipe_id)?.nome ?? "Projeto inteiro"} · Proprietário: {dados.empresas.find((empresa) => empresa.id === selecionado?.estoque.empresa_id)?.nome ?? "Não localizado"}</p>
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="funcionario-apropriacao">Funcionário responsável</Label>
@@ -788,6 +878,34 @@ export function ApropriacoesPage() {
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <ValidarTransacaoDialog
+                open={dialogValidacao}
+                movimento={movimentoPendente}
+                requisitos={requisitosValidacao}
+                salvando={salvando}
+                onOpenChange={(open) => {
+                    setDialogValidacao(open);
+                    if (!open) {
+                        setMovimentoPendente(null);
+                        setRequisitosValidacao([]);
+                        setAcaoPendente(null);
+                    }
+                }}
+                onConfirm={async (validacao) => {
+                    const sucesso =
+                        acaoPendente === "APROPRIAR"
+                            ? await salvarApropriacao(validacao)
+                            : acaoPendente === "DEVOLVER"
+                                ? await removerApropriacao(validacao)
+                                : false;
+                    if (!sucesso) return;
+                    setDialogValidacao(false);
+                    setMovimentoPendente(null);
+                    setRequisitosValidacao([]);
+                    setAcaoPendente(null);
+                }}
+            />
         </div>
     );
 }
