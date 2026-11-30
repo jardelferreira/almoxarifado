@@ -495,17 +495,11 @@ export function ApropriacoesPage() {
 
     return (
         <div className="space-y-5">
-            <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-                <div>
-                    <div className="flex items-center gap-2 text-sidebar-primary">
-                        <ClipboardCheck className="size-5" aria-hidden="true" />
-                        <span className="text-xs font-semibold uppercase tracking-[0.14em]">Equipamentos</span>
-                    </div>
-                    <h1 className="mt-1 font-display text-3xl font-bold tracking-tight">Apropriações</h1>
-                    <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-                        Distribua equipamentos individuais ou quantitativos aos funcionários e acompanhe as devoluções.
-                    </p>
-                </div>
+            <header className="flex items-center gap-2">
+                <ClipboardCheck className="size-5 shrink-0 text-sidebar-primary" aria-hidden="true" />
+                <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+                    Painel de apropriações
+                </h1>
             </header>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
