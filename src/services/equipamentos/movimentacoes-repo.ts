@@ -958,6 +958,47 @@ export const movimentacoesEquipamentosRepo = {
 
     await db.transaction("rw", tabelasTransacao, async () => {
         /*
+         * A validação anterior à transação serve para feedback rápido,
+         * mas não é suficiente contra duas ações concorrentes. Esta segunda
+         * validação ocorre dentro da transação serializada do IndexedDB:
+         * a segunda operação só poderá prosseguir depois de observar o saldo
+         * atualizado pela primeira.
+         */
+        if (movimentacao.tipo === "ENTRADA") {
+          await validarEntradaUnica(
+            movimentacao.estoque_equipamento_id,
+            movimentacao.quantidade,
+          );
+        } else {
+          const estadoTransacao = await estadoEquipamentosRepo.calcular(
+            movimentacao.projeto_id,
+            movimentacao.estoque_equipamento_id,
+          );
+          await validarEstadoDaOrigem(movimentacao, estadoTransacao, equipes);
+        }
+
+        if (movimentacao.tipo === "SINALIZAR_MANUTENCAO") {
+          const sinalizacaoPendente = await obterSinalizacaoPendente(
+            movimentacao.estoque_equipamento_id,
+          );
+          if (sinalizacaoPendente > 0) {
+            throw new Error("Este equipamento já está sinalizado para manutenção.");
+          }
+        }
+
+        if (movimentacao.tipo === "REENTRADA") {
+          const pendencia = await obterPendenciaReentrada(
+            movimentacao.projeto_id,
+            movimentacao.estoque_equipamento_id,
+          );
+          if (pendencia.restante < movimentacao.quantidade) {
+            throw new Error(
+              "A quantidade da reentrada excede a quantidade disponível para restauração.",
+            );
+          }
+        }
+
+        /*
          * DEVOLUCAO_FORNECEDOR é a única movimentação
          * que reduz permanentemente o saldo físico.
          */
