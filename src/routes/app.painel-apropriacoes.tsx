@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ClipboardSignature,
   ArrowRightLeft,
@@ -111,6 +111,7 @@ export function PainelApropriacoesPage() {
   const [menuOpcoesAberto, setMenuOpcoesAberto] = useState<string | null>(null);
   const [dialogConfirmacao, setDialogConfirmacao] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const salvamentoEmAndamentoRef = useRef(false);
   const [buscaEquipamento, setBuscaEquipamento] = useState("");
   const [modo, setModo] = useState<ModoPainel>("ATENDIMENTO");
   const [dialogValidacao, setDialogValidacao] = useState(false);
@@ -392,6 +393,8 @@ export function PainelApropriacoesPage() {
       }
     }
 
+    if (salvamentoEmAndamentoRef.current) return;
+    salvamentoEmAndamentoRef.current = true;
     setSalvando(true);
     try {
       const estado = await estadoEquipamentosRepo.calcular(projetoId, estoqueId);
@@ -573,6 +576,7 @@ export function PainelApropriacoesPage() {
         error instanceof Error ? error.message : "Não foi possível concluir o atendimento.",
       );
     } finally {
+      salvamentoEmAndamentoRef.current = false;
       setSalvando(false);
     }
   };
