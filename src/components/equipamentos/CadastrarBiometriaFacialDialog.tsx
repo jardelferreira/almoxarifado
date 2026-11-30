@@ -19,6 +19,7 @@ import { cadastrarBiometriaFacial, verificarCapturaFacial } from "@/lib/face-api
 type FuncionarioFacial = { id: string; nome: string };
 
 export function CadastrarBiometriaFacialDialog({
+  projetoId,
   funcionario,
   open,
   onOpenChange,
@@ -33,6 +34,7 @@ export function CadastrarBiometriaFacialDialog({
   const [identidadeConfirmada, setIdentidadeConfirmada] = useState(false);
   const [cameraAberta, setCameraAberta] = useState(false);
   const [cameraCarregando, setCameraCarregando] = useState(false);
+  const [modoEntrada, setModoEntrada] = useState<"CAMERA" | "UPLOAD">("CAMERA");
   const [validandoImagem, setValidandoImagem] = useState(false);
   const [erroCamera, setErroCamera] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -207,74 +209,104 @@ export function CadastrarBiometriaFacialDialog({
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-3">
-              {cameraAberta ? (
-                <div className="space-y-3 rounded-lg border border-sidebar-primary/30 bg-black p-2">
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="mx-auto aspect-[3/4] h-[min(58vh,32rem)] w-full max-w-[24rem] rounded-md bg-black object-cover"
-                  />
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      className="flex-1"
-                      onClick={() => void capturarFoto()}
-                      disabled={validandoImagem || arquivos.length >= 5}
-                    >
-                      <Camera className="mr-2 size-4" /> Capturar foto
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="icon"
-                      aria-label="Fechar câmera"
-                      onClick={pararCamera}
-                    >
-                      <X className="size-4" />
-                    </Button>
+          <div className="space-y-3">
+            {modoEntrada === "CAMERA" ? (
+              <>
+                {cameraAberta ? (
+                  <div className="space-y-3 rounded-lg border border-sidebar-primary/30 bg-black p-2">
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="mx-auto aspect-[3/4] h-[min(58vh,32rem)] w-full max-w-[24rem] rounded-md bg-black object-cover"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        className="flex-1"
+                        onClick={() => void capturarFoto()}
+                        disabled={validandoImagem || arquivos.length >= 5}
+                      >
+                        <Camera className="mr-2 size-4" /> Capturar foto
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon"
+                        aria-label="Fechar câmera"
+                        onClick={pararCamera}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <button
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void abrirCamera()}
+                    disabled={cameraCarregando || arquivos.length >= 5}
+                    className="flex min-h-56 w-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-sidebar-primary/30 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Camera className="size-8 text-sidebar-primary" />
+                    <span className="text-base font-semibold">
+                      {cameraCarregando ? "Abrindo câmera…" : "Abrir câmera"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      Capture imagens atualizadas do funcionário
+                    </span>
+                  </button>
+                )}
+                {erroCamera && (
+                  <p className="text-xs leading-5 text-destructive" role="alert">
+                    {erroCamera}
+                  </p>
+                )}
+                <Button
                   type="button"
-                  onClick={() => void abrirCamera()}
-                  disabled={cameraCarregando || arquivos.length >= 5}
-                  className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-sidebar-primary/30 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08] disabled:cursor-not-allowed disabled:opacity-60"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    pararCamera();
+                    setModoEntrada("UPLOAD");
+                  }}
+                  disabled={cameraAberta || cameraCarregando || validandoImagem}
                 >
-                  <Camera className="size-6 text-sidebar-primary" />
-                  <span className="text-sm font-semibold">
-                    {cameraCarregando ? "Abrindo câmera…" : "Abrir câmera"}
+                  <Upload className="mr-2 size-4" />
+                  Selecionar imagens do dispositivo
+                </Button>
+              </>
+            ) : (
+              <>
+                <label className="flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-sidebar-primary/40 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08]">
+                  <Upload className="size-8 text-sidebar-primary" />
+                  <span className="text-base font-semibold">Selecionar imagens</span>
+                  <span className="text-xs text-muted-foreground">
+                    JPEG ou PNG · validação automática
                   </span>
-                  <span className="text-xs text-muted-foreground">Captura validada na hora</span>
-                </button>
-              )}
-              {erroCamera && (
-                <p className="text-xs leading-5 text-destructive" role="alert">
-                  {erroCamera}
-                </p>
-              )}
-            </div>
-            <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/20 px-4 text-center transition-colors hover:bg-muted/40">
-              <Upload className="size-6 text-muted-foreground" />
-              <span className="text-sm font-semibold">Selecionar imagens</span>
-              <span className="text-xs text-muted-foreground">
-                JPEG ou PNG · validação automática
-              </span>
-              <input
-                className="sr-only"
-                type="file"
-                accept="image/jpeg,image/png"
-                multiple
-                onChange={(event) => {
-                  void validarEAdicionar(Array.from(event.target.files ?? []));
-                  event.currentTarget.value = "";
-                }}
-              />
-            </label>
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    multiple
+                    onChange={(event) => {
+                      void validarEAdicionar(Array.from(event.target.files ?? []));
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setModoEntrada("CAMERA")}
+                  disabled={validandoImagem}
+                >
+                  <Camera className="mr-2 size-4" />
+                  Voltar para captura pela câmera
+                </Button>
+              </>
+            )}
           </div>
 
           <div className="space-y-2">
