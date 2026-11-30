@@ -110,9 +110,22 @@ export function FaceApiSettings() {
       if (!projetoId) throw new Error("Selecione um projeto antes de listar clientes.");
       await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
       const apiClientes = await listarClientesFaceApi(projetoId);
-      const conhecidos = credenciais.filter((item) => apiClientes.some((cliente) => cliente.clientId === item.clientId));
-      setClientes(apiClientes.filter((cliente) => conhecidos.some((item) => item.clientId === cliente.clientId)));
-      setCredenciais(conhecidos.map((item) => ({ ...item, ...(apiClientes.find((cliente) => cliente.clientId === item.clientId) ?? {}) })));
+      const credenciaisAtualizadas = apiClientes.map((cliente) => {
+        const salva = credenciais.find((item) => item.clientId === cliente.clientId);
+        return {
+          ...cliente,
+          // A API nunca devolve a chave secreta pela listagem. Preserve a
+          // chave salva localmente quando ela existir; caso contrário, o
+          // operador precisará informá-la manualmente.
+          apiKey: salva?.apiKey ?? "",
+        };
+      });
+      setClientes(apiClientes);
+      setCredenciais(credenciaisAtualizadas);
+      const clienteSelecionado = credenciaisAtualizadas.find(
+        (cliente) => cliente.clientId === clientId,
+      );
+      if (clienteSelecionado) setApiKey(clienteSelecionado.apiKey);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível listar os clientes.");
     } finally {
@@ -238,7 +251,7 @@ export function FaceApiSettings() {
             <option value="">Selecione um client salvo no projeto</option>
             {credenciais.map((cliente) => (
               <option key={cliente.clientId} value={cliente.clientId} disabled={cliente.revoked}>
-                {cliente.displayName} — {cliente.clientId}{cliente.revoked ? " (revogado)" : ""}
+                {cliente.displayName} — {cliente.clientId}{cliente.revoked ? " (revogado)" : cliente.apiKey ? "" : " (chave não salva)"}
               </option>
             ))}
           </select>
