@@ -231,7 +231,10 @@ function clienteDaApi(valor: unknown): FaceApiClient | null {
     clientId,
     displayName: String(item.display_name ?? item.displayName ?? "Cliente sem nome"),
     scopes: Array.isArray(item.scopes) ? item.scopes.map(String) : [],
-    revoked: item.revoked === true || item.active === false,
+    revoked:
+      item.revoked === true ||
+      item.active === false ||
+      Boolean(item.revoked_at),
     createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
   };
 }
