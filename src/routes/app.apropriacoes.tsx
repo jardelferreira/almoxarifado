@@ -114,6 +114,8 @@ export function ApropriacoesPage() {
         const equipamentosPorId = new Map(equipamentos.map((item) => [item.id, item]));
         const funcionariosMap = new Map(funcionarios.map((item) => [item.id, item]));
 
+        const errosEstado: Array<{ estoqueId: string; equipamentoNome: string; mensagem: string }> = [];
+
         const registros = await Promise.all(
             estoques
                 .filter((estoque) => estoque.ativo !== false)
@@ -121,32 +123,43 @@ export function ApropriacoesPage() {
                     const equipamento = equipamentosPorId.get(estoque.equipamento_id);
                     if (!equipamento) return null;
 
-                    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
-                    const apropriacoes = [...estado.funcionarios.entries()]
-                        .filter(([, quantidade]) => quantidade > 0)
-                        .map(([funcionarioId, quantidade]) => {
-                            const funcionario = funcionariosMap.get(funcionarioId);
-                            return funcionario ? { funcionario, quantidade } : null;
-                        })
-                        .filter((item): item is ApropriacaoVisual => item !== null)
-                        .sort((a, b) => a.funcionario.nome.localeCompare(b.funcionario.nome));
-                    const responsavel = apropriacoes[0]?.funcionario;
-                    const status: RegistroStatus = estado.apropriado > 0
-                        ? "EM_USO"
-                        : estado.disponivel > 0
-                            ? "DISPONIVEL"
-                            : estado.manutencao > 0
-                            ? "MANUTENCAO"
-                            : "DISPONIVEL";
+                    try {
+                        const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+                        const apropriacoes = [...estado.funcionarios.entries()]
+                            .filter(([, quantidade]) => quantidade > 0)
+                            .map(([funcionarioId, quantidade]) => {
+                                const funcionario = funcionariosMap.get(funcionarioId);
+                                return funcionario ? { funcionario, quantidade } : null;
+                            })
+                            .filter((item): item is ApropriacaoVisual => item !== null)
+                            .sort((a, b) => a.funcionario.nome.localeCompare(b.funcionario.nome));
+                        const responsavel = apropriacoes[0]?.funcionario;
+                        const status: RegistroStatus = estado.apropriado > 0
+                            ? "EM_USO"
+                            : estado.disponivel > 0
+                                ? "DISPONIVEL"
+                                : estado.manutencao > 0
+                                    ? "MANUTENCAO"
+                                    : "DISPONIVEL";
 
-                    return {
-                        estoque,
-                        equipamento,
-                        estado,
-                        responsavel,
-                        apropriacoes,
-                        status,
-                    } satisfies Registro;
+                        return {
+                            estoque,
+                            equipamento,
+                            estado,
+                            responsavel,
+                            apropriacoes,
+                            status,
+                        } satisfies Registro;
+                    } catch (error) {
+                        errosEstado.push({
+                            estoqueId: estoque.id,
+                            equipamentoNome: equipamento.nome,
+                            mensagem: error instanceof Error
+                                ? error.message
+                                : "Histórico de movimentações inconsistente.",
+                        });
+                        return null;
+                    }
                 }),
         );
 
@@ -157,6 +170,7 @@ export function ApropriacoesPage() {
             empresas,
             categorias,
             movimentacoes,
+            errosEstado,
         };
     }, [projetoId]);
 
@@ -501,6 +515,26 @@ export function ApropriacoesPage() {
                     Painel de apropriações
                 </h1>
             </header>
+
+            {dados.errosEstado.length > 0 && (
+                <Card className="border-destructive/50 bg-destructive/5">
+                    <CardContent className="space-y-2 p-4">
+                        <p className="font-semibold text-destructive">
+                            Existem registros com histórico de movimentações inconsistente
+                        </p>
+                        <p className="text-sm">
+                            A tela continua disponível, mas estes equipamentos foram retirados da listagem até o histórico ser corrigido:
+                        </p>
+                        <ul className="list-disc space-y-1 pl-5 text-sm">
+                            {dados.errosEstado.map((erro) => (
+                                <li key={erro.estoqueId}>
+                                    <span className="font-medium">{erro.equipamentoNome}</span>: {erro.mensagem}
+                                </li>
+                            ))}
+                        </ul>
+                    </CardContent>
+                </Card>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Resumo icon={PackageCheck} label="Unidades" valor={totalUnidades} />
