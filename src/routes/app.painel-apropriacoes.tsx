@@ -134,14 +134,35 @@ export function PainelApropriacoesPage() {
     const disponiveis: Array<ItemPainel & { disponivel: number }> = [];
     const consultas: ConsultaPosse[] = [];
 
-    const estados = await Promise.all(
-      estoques
-        .filter((item) => item.ativo !== false)
-        .map(async (estoque) => ({
-          estoque,
-          estado: await estadoEquipamentosRepo.calcular(projetoId, estoque.id),
-        })),
-    );
+    const errosEstado: Array<{ estoqueId: string; equipamentoNome: string; mensagem: string }> = [];
+
+    const estados = (
+      await Promise.all(
+        estoques
+          .filter((item) => item.ativo !== false)
+          .map(async (estoque) => {
+            const equipamento = equipamentoPorId.get(estoque.equipamento_id);
+            if (!equipamento) return null;
+
+            try {
+              return {
+                estoque,
+                estado: await estadoEquipamentosRepo.calcular(projetoId, estoque.id),
+              };
+            } catch (error) {
+              errosEstado.push({
+                estoqueId: estoque.id,
+                equipamentoNome: equipamento.nome,
+                mensagem:
+                  error instanceof Error
+                    ? error.message
+                    : "Histórico de movimentações inconsistente.",
+              });
+              return null;
+            }
+          }),
+      )
+    ).filter((item): item is NonNullable<typeof item> => item !== null);
 
     for (const { estoque, estado } of estados) {
       const equipamento = equipamentoPorId.get(estoque.equipamento_id);
@@ -196,6 +217,7 @@ export function PainelApropriacoesPage() {
       consultas: consultas.sort((a, b) =>
         a.equipamento.nome.localeCompare(b.equipamento.nome, "pt-BR"),
       ),
+      errosEstado,
     };
   }, [projetoId, funcionarioId]);
 
@@ -589,24 +611,32 @@ export function PainelApropriacoesPage() {
 
   return (
     <div className="space-y-6 text-[15px] lg:text-base">
-      <header className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] text-muted-foreground lg:text-base">
-            <ClipboardSignature className="size-4 text-primary" aria-hidden="true" />
-            Painéis · Atendimento
-          </div>
-          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight lg:text-4xl">
-            Painel de apropriações
-          </h1>
-          <p className="mt-2 max-w-3xl text-base text-muted-foreground lg:text-lg">
-            Atenda o funcionário, confira os equipamentos em seu nome e registre apropriações ou
-            devoluções.
-          </p>
-        </div>
-        <Badge variant="outline" className="w-fit shrink-0">
-          Atendimento operacional
-        </Badge>
+      <header className="flex items-center gap-2 border-b pb-4">
+        <ClipboardSignature className="size-5 shrink-0 text-primary" aria-hidden="true" />
+        <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+          Painel de apropriações
+        </h1>
       </header>
+
+      {dados.errosEstado.length > 0 && (
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="space-y-2 p-4">
+            <p className="font-semibold text-destructive">
+              Existem registros com histórico de movimentações inconsistente
+            </p>
+            <p className="text-sm">
+              Estes equipamentos foram retirados da consulta até o histórico ser corrigido:
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {dados.errosEstado.map((erro) => (
+                <li key={erro.estoqueId}>
+                  <span className="font-medium">{erro.equipamentoNome}</span>: {erro.mensagem}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs value={modo} onValueChange={(value) => setModo(value as ModoPainel)} className="w-full">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border bg-card p-1 shadow-sm">
