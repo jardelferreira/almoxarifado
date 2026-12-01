@@ -41,6 +41,7 @@ export function CadastrarBiometriaFacialDialog({
   const [enviando, setEnviando] = useState(false);
   const [identidadeConfirmada, setIdentidadeConfirmada] = useState(false);
   const [autorizacaoConfirmada, setAutorizacaoConfirmada] = useState(false);
+  const [modoEntrada, setModoEntrada] = useState<"CAMERA" | "UPLOAD">("CAMERA");
   const [cameraAberta, setCameraAberta] = useState(false);
   const [cameraCarregando, setCameraCarregando] = useState(false);
   const [validandoImagem, setValidandoImagem] = useState(false);
@@ -70,6 +71,7 @@ export function CadastrarBiometriaFacialDialog({
     setArquivos([]);
     setIdentidadeConfirmada(false);
     setAutorizacaoConfirmada(false);
+    setModoEntrada("CAMERA");
     pararCamera();
     onOpenChange(false);
   }
@@ -225,7 +227,7 @@ export function CadastrarBiometriaFacialDialog({
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          {modoEntrada === "CAMERA" ? (
             <div className="space-y-3">
               {cameraAberta ? (
                 <div className="space-y-3 rounded-lg border border-sidebar-primary/30 bg-black p-2">
@@ -261,10 +263,10 @@ export function CadastrarBiometriaFacialDialog({
                   type="button"
                   onClick={() => void abrirCamera()}
                   disabled={cameraCarregando || arquivos.length >= 5}
-                  className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-sidebar-primary/30 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="flex min-h-64 w-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-sidebar-primary/30 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  <Camera className="size-6 text-sidebar-primary" />
-                  <span className="text-sm font-semibold">
+                  <Camera className="size-9 text-sidebar-primary" />
+                  <span className="text-base font-semibold">
                     {cameraCarregando ? "Abrindo câmera…" : "Abrir câmera"}
                   </span>
                   <span className="text-xs text-muted-foreground">Captura validada na hora</span>
@@ -275,25 +277,51 @@ export function CadastrarBiometriaFacialDialog({
                   {erroCamera}
                 </p>
               )}
+              <label className="flex cursor-pointer items-center justify-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium hover:bg-muted">
+                <Upload className="size-4" /> Usar imagens do dispositivo
+                <input
+                  className="sr-only"
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  multiple
+                  onClick={() => setModoEntrada("UPLOAD")}
+                  onChange={(event) => {
+                    void validarEAdicionar(Array.from(event.target.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </label>
             </div>
-            <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-border bg-muted/20 px-4 text-center transition-colors hover:bg-muted/40">
-              <Upload className="size-6 text-muted-foreground" />
-              <span className="text-sm font-semibold">Selecionar imagens</span>
-              <span className="text-xs text-muted-foreground">
-                JPEG ou PNG · validação automática
-              </span>
-              <input
-                className="sr-only"
-                type="file"
-                accept="image/jpeg,image/png"
-                multiple
-                onChange={(event) => {
-                  void validarEAdicionar(Array.from(event.target.files ?? []));
-                  event.currentTarget.value = "";
-                }}
-              />
-            </label>
-          </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="flex min-h-64 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-sidebar-primary/40 bg-sidebar-primary/[0.04] px-4 text-center transition-colors hover:bg-sidebar-primary/[0.08]">
+                <Upload className="size-9 text-sidebar-primary" />
+                <span className="text-base font-semibold">Selecionar imagens</span>
+                <span className="text-xs text-muted-foreground">
+                  JPEG ou PNG · validação automática antes do cadastro
+                </span>
+                <input
+                  className="sr-only"
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  multiple
+                  onChange={(event) => {
+                    void validarEAdicionar(Array.from(event.target.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={() => setModoEntrada("CAMERA")}
+                disabled={validandoImagem}
+              >
+                <Camera className="mr-2 size-4" /> Voltar para captura pela câmera
+              </Button>
+            </div>
+          )}
 
           <div className="space-y-2">
             <p className="text-sm font-semibold">Imagens validadas ({arquivos.length}/5)</p>
