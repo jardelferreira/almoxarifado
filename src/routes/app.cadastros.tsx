@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
 import {
   Building2,
   Boxes,
@@ -55,7 +56,7 @@ import type { Categoria, Empresa, Equipe, Funcionario, Local, Produto, Unidade }
 import { obterMetodoValidacaoTransacao } from "@/services/equipamentos/validacao-transacoes";
 import { CadastrarBiometriaFacialDialog } from "@/components/equipamentos/CadastrarBiometriaFacialDialog";
 import { CadastrarPinValidacaoDialog } from "@/components/equipamentos/CadastrarPinValidacaoDialog";
-import { sincronizarFuncionarioComClienteFaceApi } from "@/lib/face-api-client";
+import { biometriaFacialRepo } from "@/services/biometria-facial-repo";
 
 export const Route = createFileRoute("/app/cadastros")({
   ssr: false,
@@ -100,6 +101,14 @@ function CadastrosPage() {
   const [metodoValidacao, setMetodoValidacao] = useState<"PIN" | "FACIAL" | null>(null);
   const [funcionarioBiometria, setFuncionarioBiometria] = useState<Funcionario | null>(null);
   const [funcionarioPin, setFuncionarioPin] = useState<Funcionario | null>(null);
+  const biometriasFaciais = useLiveQuery(
+    () => (projetoId ? biometriaFacialRepo.listar(projetoId) : Promise.resolve([])),
+    [projetoId],
+    [],
+  );
+  const biometriaFacialIds = new Set(
+    biometriasFaciais.filter((item) => item.status === "ATIVA").map((item) => item.funcionario_id),
+  );
 
   useEffect(() => {
     let ativo = true;
@@ -230,15 +239,8 @@ function CadastrosPage() {
         if (pinNovo) Object.assign(dadosFuncionario, await criarHashPin(pinNovo));
         const funcionarioSalvo = await salvarFuncionario(projetoId, dadosFuncionario);
         await repo.atualizarVinculoFuncionarioEquipe(funcionarioSalvo.id, equipeId);
-        try {
-          await sincronizarFuncionarioComClienteFaceApi(projetoId, funcionarioSalvo.id);
-        } catch (error) {
-          toast.warning(
-            error instanceof Error
-              ? `Funcionário salvo, mas não autorizado no client facial: ${error.message}`
-              : "Funcionário salvo, mas a autorização facial falhou.",
-          );
-        }
+        // A autorização facial acontece somente quando o operador inicia o
+        // enroll e confirma o vínculo daquele funcionário.
       } else if (aba === "locais") {
         await repo.locais.save(projetoId, item as unknown as Local);
       } else if (aba === "produtos") {
@@ -670,7 +672,7 @@ function CadastrosPage() {
                                 </Button>
                               )
                             ) : metodoValidacao === "FACIAL" ? (
-                              f.biometria_facial_cadastrada ? (
+                              (f.biometria_facial_cadastrada || biometriaFacialIds.has(f.id)) ? (
                                 <Badge className="border-emerald-300 bg-emerald-50 text-emerald-800" variant="outline">
                                   <ShieldCheck className="mr-1 size-3" /> Facial cadastrada
                                 </Badge>
@@ -1087,7 +1089,10 @@ function CadastrosPage() {
                       O PIN é armazenado somente como hash e poderá confirmar operações futuras.
                     </p>
                   </div>
-                  {reconhecimentoFacialAtivo && Boolean(editando.item["id"]) && (
+                  {reconhecimentoFacialAtivo && Boolean(editando.item["id"]) && !(
+                    Boolean(editando.item["biometria_facial_cadastrada"]) ||
+                    biometriaFacialIds.has(String(editando.item["id"]))
+                  ) && (
                     <div className="flex flex-col gap-3 rounded-lg border border-sky-200 bg-sky-50/70 p-4 sm:col-span-2 dark:border-sky-900 dark:bg-sky-950/20">
                       <div>
                         <p className="font-semibold text-sky-950 dark:text-sky-100">

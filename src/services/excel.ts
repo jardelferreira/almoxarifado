@@ -61,6 +61,7 @@ export const TABELAS_IMPORTACAO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "biometrias_faciais",
 ] as const;
 
 const ABA_PARA_TABELA: Record<string, string> = {
@@ -94,6 +95,7 @@ const ABA_PARA_TABELA: Record<string, string> = {
   CONSUMOS_EQUIPAMENTOS: "consumos_equipamentos",
   REGRAS_CONSUMO_EQUIPAMENTOS: "regras_consumo_equipamentos",
   PERFIS_PARAMETROS_CUSTOS: "perfis_parametros_custos",
+  BIOMETRIAS_FACIAIS: "biometrias_faciais",
 
   // Nomes produzidos pela versão anterior do exportador.
   PROJETO: "projetos",
@@ -615,6 +617,7 @@ const TABELAS_PROJETO_DIRETO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "biometrias_faciais",
 ] as const;
 
 function validarEscopoProjeto(
@@ -1316,6 +1319,13 @@ export async function compatibilizarDataset(dataset: DatasetImportado): Promise<
     equipe_raiz_id: S(linha["equipe_raiz_id"]) ? novoId("equipes", linha["equipe_raiz_id"]) : null,
   }));
 
+  tabelas["biometrias_faciais"] = (tabelas["biometrias_faciais"] ?? []).map((linha) => ({
+    ...linha,
+    id: novoId("biometrias_faciais", linha["id"]),
+    projeto_id: novoProjetoId,
+    funcionario_id: novoId("funcionarios", linha["funcionario_id"]),
+  }));
+
   tabelas["locais"] = tabelas["locais"].map((linha) => ({
     ...linha,
     id: novoId("locais", linha["id"]),
@@ -1869,6 +1879,8 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
 
   const perfisCustos = comProjeto(dataset.tabelas["perfis_parametros_custos"] ?? [], destinoId);
 
+  const biometriasFaciais = comProjeto(dataset.tabelas["biometrias_faciais"] ?? [], destinoId);
+
   const movimentacoes = comProjeto(
     dataset.movimentacoes.map((item) => ({ ...item })),
     destinoId,
@@ -1911,6 +1923,7 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     consumosEquipamentosAntigos,
     regrasConsumoAntigas,
     perfisCustosAntigos,
+    biometriasFaciaisAntigas,
     movimentacoesAntigas,
   ] = await Promise.all([
     db.empresas.where("projeto_id").equals(destinoId).toArray(),
@@ -1934,6 +1947,7 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     db.consumos_equipamentos.where("projeto_id").equals(destinoId).toArray(),
     db.regras_consumo_equipamentos.where("projeto_id").equals(destinoId).toArray(),
     db.perfis_parametros_custos.where("projeto_id").equals(destinoId).toArray(),
+    db.biometrias_faciais.where("projeto_id").equals(destinoId).toArray(),
     db.movimentacoes.where("projeto_id").equals(destinoId).toArray(),
   ]);
 
@@ -1986,6 +2000,7 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     db.consumos_equipamentos,
     db.regras_consumo_equipamentos,
     db.perfis_parametros_custos,
+    db.biometrias_faciais,
   ];
 
   await db.transaction("rw", tabelasTransacao, async () => {
@@ -2054,6 +2069,7 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     await apagarPorId("consumos_equipamentos", consumosEquipamentosAntigos);
     await apagarPorId("regras_consumo_equipamentos", regrasConsumoAntigas);
     await apagarPorId("perfis_parametros_custos", perfisCustosAntigos);
+    await apagarPorId("biometrias_faciais", biometriasFaciaisAntigas);
     await apagarPorId("movimentacoes", movimentacoesAntigas);
 
     /*
@@ -2179,6 +2195,10 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       await bulkPutTabela("perfis_parametros_custos", perfisCustos);
     }
 
+    if (biometriasFaciais.length > 0) {
+      await bulkPutTabela("biometrias_faciais", biometriasFaciais);
+    }
+
     // Verificação pós-gravação ainda dentro da transação. Qualquer divergência
     // lança erro e faz o IndexedDB desfazer toda a importação.
     const verificarQuantidadeProjeto = async (tabela: string, esperado: number) => {
@@ -2209,6 +2229,7 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       ["consumos_equipamentos", consumosEquipamentos.length],
       ["regras_consumo_equipamentos", regrasConsumo.length],
       ["perfis_parametros_custos", perfisCustos.length],
+      ["biometrias_faciais", biometriasFaciais.length],
     ];
 
     for (const [tabela, esperado] of verificacoesDiretas) {

@@ -39,6 +39,8 @@ export class AlmoxarifadoDB extends Dexie {
   unidades!: Table<Unidade, string>;
   empresas!: Table<Empresa, string>;
   funcionarios!: Table<Funcionario, string>;
+  biometrias_faciais!: Table<import("@/types").BiometriaFacialFuncionario, string>;
+  clientes_face_api!: Table<import("@/types").ClienteFaceApi, string>;
   locais!: Table<Local, string>;
   produtos!: Table<Produto, string>;
   movimentacoes!: Table<Movimentacao, string>;
@@ -262,6 +264,35 @@ export class AlmoxarifadoDB extends Dexie {
         "id, projeto_id, estoque_equipamento_id, equipamento_id, status_operacional, status_detalhamento, data_abertura, empresa_id, movimento_sinalizacao_id, movimento_envio_id, movimento_retorno_id, [projeto_id+estoque_equipamento_id], [projeto_id+status_operacional]",
       substituicoes_equipamentos:
         "id, projeto_id, estoque_origem_id, equipamento_origem_id, estoque_substituto_id, equipamento_substituto_id, movimentacao_devolucao_id, movimentacao_entrada_id, data",
+    });
+
+    // Vínculo local da biometria facial. A store permite sincronizar o estado
+    // do cadastro sem depender de uma tentativa de verificação na API.
+    this.version(26).stores({
+      biometrias_faciais:
+        "id, projeto_id, funcionario_id, subject_id, client_id, status, [projeto_id+funcionario_id]",
+      clientes_face_api:
+        "id, projeto_id, client_id, ativo, [projeto_id+client_id]",
+    }).upgrade(async (transacao) => {
+      const funcionarios = await transacao.table("funcionarios").toArray() as Array<{
+        id: string;
+        projeto_id: string;
+        biometria_facial_cadastrada?: boolean | null;
+      }>;
+      const agora = new Date().toISOString();
+      const legados = funcionarios
+        .filter((funcionario) => funcionario.biometria_facial_cadastrada)
+        .map((funcionario) => ({
+          id: `${funcionario.projeto_id}:${funcionario.id}:facial`,
+          projeto_id: funcionario.projeto_id,
+          funcionario_id: funcionario.id,
+          subject_id: funcionario.id,
+          client_id: "LEGADO",
+          status: "ATIVA" as const,
+          cadastrada_em: agora,
+          atualizado_em: agora,
+        }));
+      if (legados.length) await transacao.table("biometrias_faciais").bulkPut(legados);
     });
   }
 }

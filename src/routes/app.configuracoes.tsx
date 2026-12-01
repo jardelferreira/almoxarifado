@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -196,6 +197,7 @@ function ConfiguracoesPage() {
         estoque: rascunho.estoque,
         inventario: rascunho.inventario,
         seguranca: rascunho.seguranca,
+        face_api: rascunho.face_api,
         casas_decimais: rascunho.casas_decimais,
       });
       toast.success("Configurações salvas com sucesso.");
@@ -319,7 +321,33 @@ function ConfiguracoesPage() {
                 assistida e exige uma API configurada neste navegador.
               </p>
               {rascunho.seguranca.metodo_validacao_transacoes_equipamentos === "FACIAL" && (
-                <FaceApiSettings />
+                <>
+                  <div className="space-y-2 rounded-md border bg-background p-3">
+                    <Label htmlFor="limiar-facial">Critério mínimo de aprovação facial</Label>
+                    <div className="flex items-center gap-3">
+                      <Input
+                        id="limiar-facial"
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={rascunho.seguranca.limiar_reconhecimento_facial}
+                        onChange={(event) =>
+                          atualizarSeguranca(
+                            "limiar_reconhecimento_facial",
+                            Math.min(1, Math.max(0, Number(event.target.value) || 0)),
+                          )
+                        }
+                        className="w-28"
+                      />
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        A transação só continua quando o escore atingir este valor. O operador não
+                        precisa informar esse número durante a captura.
+                      </p>
+                    </div>
+                  </div>
+                  <FaceApiSettings />
+                </>
               )}
             </div>
           </CardContent>

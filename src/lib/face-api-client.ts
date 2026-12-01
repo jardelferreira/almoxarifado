@@ -8,7 +8,7 @@ const MAX_IMAGE_EDGE = 1920;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export type FaceApiConfig = {
-  projetoId?: string;
+  projetoId?: string | undefined;
   apiUrl: string;
   apiKey: string;
   clientId: string;
@@ -33,7 +33,7 @@ export type FaceApiClient = {
   displayName: string;
   scopes: string[];
   revoked: boolean;
-  createdAt?: string;
+  createdAt?: string | undefined;
 };
 
 export type FaceApiClientCredential = FaceApiClient & { apiKey: string };
@@ -231,10 +231,7 @@ function clienteDaApi(valor: unknown): FaceApiClient | null {
     clientId,
     displayName: String(item.display_name ?? item.displayName ?? "Cliente sem nome"),
     scopes: Array.isArray(item.scopes) ? item.scopes.map(String) : [],
-    revoked:
-      item.revoked === true ||
-      item.active === false ||
-      Boolean(item.revoked_at),
+    revoked: item.revoked === true || item.active === false || Boolean(item.revoked_at),
     createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
   };
 }
@@ -346,7 +343,20 @@ export async function autorizarSubjectFaceApi(projetoId: string, subjectId: stri
   const id = subjectId.trim();
   if (!id) throw new Error("O funcionário não possui um subject_id válido.");
   const configuracao = await obterConfiguracaoFaceApi(projetoId);
-  await autorizarSubjectsFaceApi(projetoId, [...configuracao.authorizedSubjectIds, id]);
+  let autorizados = configuracao.authorizedSubjectIds;
+  try {
+    const { response, body } = await requestAdminJson(
+      projetoId,
+      `/v1/experimental/clients/${encodeURIComponent(configuracao.clientId)}/subjects`,
+    );
+    if (response.ok) {
+      const itens = Array.isArray(body) ? body : Array.isArray(body.subject_ids) ? body.subject_ids : [];
+      autorizados = normalizarSubjects(itens);
+    }
+  } catch {
+    // A lista local continua sendo um fallback para APIs antigas sem GET de subjects.
+  }
+  await autorizarSubjectsFaceApi(projetoId, [...autorizados, id]);
 }
 
 export async function sincronizarFuncionarioComClienteFaceApi(
@@ -554,7 +564,6 @@ export async function cadastrarBiometriaFacial(
   data.append("subject_id", subjectId);
   preparadas.forEach((file) => data.append("reference_images", file));
   const configuracao = await obterConfiguracaoFaceApi(projetoId);
-  if (configuracao.clientId && configuracao.adminKey) await autorizarSubjectFaceApi(projetoId, subjectId);
   const { response, body } = await requestJson(
     projetoId,
     `/v1/experimental/subjects/${encodeURIComponent(subjectId)}/enroll`,

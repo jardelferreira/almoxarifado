@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Plus, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
-import { getDB } from "@/db/db";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +16,6 @@ import {
   listarClientesFaceApi,
   revogarClienteFaceApi,
   rotacionarClienteFaceApi,
-  autorizarSubjectsFaceApi,
   type FaceApiClient,
 } from "@/lib/face-api-client";
 
@@ -110,22 +108,14 @@ export function FaceApiSettings() {
       if (!projetoId) throw new Error("Selecione um projeto antes de listar clientes.");
       await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
       const apiClientes = await listarClientesFaceApi(projetoId);
-      const credenciaisAtualizadas = apiClientes.map((cliente) => {
-        const salva = credenciais.find((item) => item.clientId === cliente.clientId);
-        return {
-          ...cliente,
-          // A API nunca devolve a chave secreta pela listagem. Preserve a
-          // chave salva localmente quando ela existir; caso contrário, o
-          // operador precisará informá-la manualmente.
-          apiKey: salva?.apiKey ?? "",
-        };
-      });
+      const atualizadas = apiClientes.map((cliente) => ({
+        ...cliente,
+        apiKey: credenciais.find((item) => item.clientId === cliente.clientId)?.apiKey ?? "",
+      }));
       setClientes(apiClientes);
-      setCredenciais(credenciaisAtualizadas);
-      const clienteSelecionado = credenciaisAtualizadas.find(
-        (cliente) => cliente.clientId === clientId,
-      );
-      if (clienteSelecionado) setApiKey(clienteSelecionado.apiKey);
+      setCredenciais(atualizadas);
+      const selecionado = atualizadas.find((item) => item.clientId === clientId);
+      if (selecionado) setApiKey(selecionado.apiKey);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível listar os clientes.");
     } finally {
@@ -144,14 +134,10 @@ export function FaceApiSettings() {
       setCredenciais(novasCredenciais);
       setClientes((atuais) => [...atuais, cliente]);
       await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clientId: cliente.clientId, apiKey: cliente.apiKey, clients: novasCredenciais });
-      const funcionarios = await getDB().funcionarios.where("projeto_id").equals(projetoId).toArray();
-      await autorizarSubjectsFaceApi(projetoId, funcionarios.map((funcionario) => funcionario.id));
-      const subjects = funcionarios.map((funcionario) => funcionario.id);
-      setAuthorizedSubjectIds(subjects.join("\n"));
-      await salvarConfiguracaoFaceApi(projetoId, { ...configuracaoAtual(), clientId: cliente.clientId, apiKey: cliente.apiKey, clients: novasCredenciais, authorizedSubjectIds: subjects });
       setNomeNovoCliente("");
       setChaveGerada(cliente.apiKey);
-      toast.success("Cliente criado. Guarde a chave exibida agora.");
+      setAuthorizedSubjectIds("");
+      toast.success("Cliente criado. Guarde a chave exibida agora; os funcionários serão autorizados no enroll.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível criar o cliente.");
     }
@@ -269,10 +255,10 @@ export function FaceApiSettings() {
         </div>
       </div>
       <div className="rounded-md border border-amber-300/70 bg-amber-50/70 p-3 text-xs leading-5 text-amber-950 dark:bg-amber-950/20 dark:text-amber-100">
-        <p className="font-semibold">Autorização automática de funcionários</p>
+        <p className="font-semibold">Autorização individual no cadastro facial</p>
         <p className="mt-1">
-          Informe o client_id e a X-Admin-Key para o PWA autorizar automaticamente o UUID do
-          funcionário antes do cadastro facial. Esses dados ficam somente neste navegador.
+          O funcionário só será autorizado no client ativo quando o operador confirmar o cadastro
+          facial. Criar ou selecionar um client não autoriza todos os funcionários do projeto.
         </p>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -298,19 +284,10 @@ export function FaceApiSettings() {
           />
         </div>
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="face-authorized-subjects">Subject IDs já autorizados</Label>
-        <textarea
-          id="face-authorized-subjects"
-          value={authorizedSubjectIds}
-          onChange={(event) => setAuthorizedSubjectIds(event.target.value)}
-          placeholder="Um UUID por linha"
-          className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-        />
-        <p className="text-xs text-muted-foreground">
-          A lista é enviada completa porque a API substitui os vínculos anteriores.
-        </p>
-      </div>
+      <p className="text-xs text-muted-foreground">
+        Subjects autorizados neste navegador: {authorizedSubjectIds.split("\n").filter(Boolean).length}.
+        A lista é atualizada automaticamente após cada cadastro facial aprovado.
+      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={salvar} disabled={testando}>
           Salvar neste navegador

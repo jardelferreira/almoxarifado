@@ -1,6 +1,7 @@
 import { getDB } from "@/db/db";
 import { configuracoesRepo } from "@/services/configuracoes-repo";
 import { verificarPin } from "@/utils/seguranca";
+import { biometriaFacialRepo } from "@/services/biometria-facial-repo";
 import type {
   MovimentacaoEquipamentoTipo,
   MovimentacaoEquipamentoParte,
@@ -64,7 +65,7 @@ export function listarMetodosValidacaoTransacao(): MetodoValidacaoDisponivel[] {
   ];
 }
 
-function adicionarRequisito(
+async function adicionarRequisito(
   requisitos: RequisitoValidacaoTransacao[],
   funcionario: Pick<
     Funcionario,
@@ -77,15 +78,19 @@ function adicionarRequisito(
   >,
   papel: PapelValidacaoTransacao,
   metodo: MetodoValidacaoDisponivel["id"],
+  projetoId: string,
 ) {
   if (metodo === "DIGITAL") return;
   const possuiPin = Boolean(funcionario.pin_hash && funcionario.pin_salt && funcionario.pin_iteracoes);
+  const possuiFacial = metodo === "FACIAL"
+    ? await biometriaFacialRepo.possui(projetoId, funcionario.id)
+    : false;
   requisitos.push({
     funcionario_id: funcionario.id,
     funcionario_nome: funcionario.nome,
     papel,
     possui_validacao:
-      metodo === "PIN" ? possuiPin : Boolean(funcionario.biometria_facial_cadastrada),
+      metodo === "PIN" ? possuiPin : possuiFacial,
   });
 }
 
@@ -115,14 +120,14 @@ export async function obterRequisitosValidacaoTransacao(
   if (movimento.tipo_origem === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.origem_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "ORIGEM", metodo);
+      await adicionarRequisito(requisitos, funcionario, "ORIGEM", metodo, movimento.projeto_id);
     }
   }
 
   if (movimento.tipo_destino === "FUNCIONARIO") {
     const funcionario = await db.funcionarios.get(movimento.destino_id);
     if (funcionario && funcionario.projeto_id === movimento.projeto_id) {
-      adicionarRequisito(requisitos, funcionario, "DESTINO", metodo);
+      await adicionarRequisito(requisitos, funcionario, "DESTINO", metodo, movimento.projeto_id);
     }
   }
 

@@ -39,6 +39,8 @@ export type ConfiguracaoSeguranca = {
   exigir_validacao_transacoes_equipamentos: boolean;
   /** Método escolhido para a validação quando novos módulos estiverem disponíveis. */
   metodo_validacao_transacoes_equipamentos: MetodoValidacaoTransacao;
+  /** Similaridade mínima exigida pelo fluxo facial. */
+  limiar_reconhecimento_facial: number;
 };
 
 export type ConfiguracaoFaceApiCliente = {
@@ -47,7 +49,7 @@ export type ConfiguracaoFaceApiCliente = {
   api_key: string;
   scopes: string[];
   revoked: boolean;
-  created_at?: string;
+  created_at?: string | undefined;
 };
 
 /** Configuração operacional compartilhável do provedor facial.
@@ -111,6 +113,7 @@ export function criarConfiguracaoPadrao(
     seguranca: {
       exigir_validacao_transacoes_equipamentos: false,
       metodo_validacao_transacoes_equipamentos: "PIN",
+      limiar_reconhecimento_facial: 0.55,
     },
     face_api: {
       api_url: "http://127.0.0.1:8767",

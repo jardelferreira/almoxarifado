@@ -25,6 +25,9 @@ export interface ValidacaoTransacaoFacialEntrada {
     captureValid: boolean;
     verificationReceived: boolean;
     revisaoOperador: boolean;
+    escore?: number | null;
+    limiar?: number;
+    limiarAtendido?: boolean;
   };
 }
 

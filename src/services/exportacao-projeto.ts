@@ -79,6 +79,7 @@ const TABELAS_EXPORTACAO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "biometrias_faciais",
 ] as const;
 
 const ABA_EXPORTACAO: Record<string, string> = {
@@ -111,6 +112,7 @@ const ABA_EXPORTACAO: Record<string, string> = {
   consumos_equipamentos: "CONSUMOS_EQUIPAMENTOS",
   regras_consumo_equipamentos: "REGRAS_CONSUMO_EQUIPAMENTOS",
   perfis_parametros_custos: "PERFIS_PARAMETROS_CUSTOS",
+  biometrias_faciais: "BIOMETRIAS_FACIAIS",
 };
 
 const ROTULOS: Record<string, string> = {

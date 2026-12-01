@@ -48,6 +48,7 @@ export function ValidarFacialTransacaoDialog({
   const [cameraAtiva, setCameraAtiva] = useState<string | null>(null);
   const [cameraCarregando, setCameraCarregando] = useState(false);
   const [erroCamera, setErroCamera] = useState<string | null>(null);
+  const [tentativas, setTentativas] = useState<Record<string, number>>({});
   const [cadastro, setCadastro] = useState<{ id: string; nome: string } | null>(null);
   const [cadastrados, setCadastrados] = useState<Set<string>>(new Set());
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -65,6 +66,7 @@ export function ValidarFacialTransacaoDialog({
       pararCamera();
       setArquivos({});
       setResultados({});
+      setTentativas({});
       setCadastrados(new Set());
       const faltante = requisitos.find((requisito) => !requisito.possui_validacao);
       setCadastro(faltante ? { id: faltante.funcionario_id, nome: faltante.funcionario_nome } : null);
@@ -149,21 +151,57 @@ export function ValidarFacialTransacaoDialog({
       return;
     }
     const arquivo = new File([blob], `transacao-${Date.now()}.jpg`, { type: "image/jpeg" });
-    const arquivosAtualizados = { ...arquivos, [id]: arquivo };
-    setArquivos(arquivosAtualizados);
-    setResultados((atual) => {
-      const proximo = { ...atual };
-      delete proximo[id];
-      return proximo;
-    });
+    const tentativa = (tentativas[id] ?? 0) + 1;
+    setTentativas((atual) => ({ ...atual, [id]: tentativa }));
+    setValidando(true);
     pararCamera();
-    const proximo = requisitos.find(
-      (requisito) => possuiBiometria(requisito, cadastrados) && !arquivosAtualizados[chave(requisito)],
-    );
-    if (proximo) {
-      window.setTimeout(() => void abrirCamera(chave(proximo)), 120);
-    } else {
-      window.setTimeout(() => void confirmar(), 120);
+    try {
+      const preparado = await prepararImagemFacial(arquivo);
+      const resultado = await verificarFuncionarioPorFace(
+        movimento?.projeto_id ?? "",
+        requisitos.find((requisito) => chave(requisito) === id)?.funcionario_id ?? "",
+        preparado.file,
+      );
+      const escore =
+        resultado.centroidCosineSimilarity ??
+        resultado.meanReferenceSimilarity ??
+        resultado.medianReferenceSimilarity ??
+        -1;
+      if (escore < limiar) {
+        if (tentativa >= 5) {
+          toast.error("A biometria não correspondeu após 5 tentativas. A transação foi recusada.");
+          return;
+        }
+        toast.error(`Biometria não reconhecida. Tente novamente (${tentativa}/5).`);
+        window.setTimeout(() => void abrirCamera(id), 250);
+        return;
+      }
+      setArquivos((atual) => ({ ...atual, [id]: arquivo }));
+      const novosResultados = { ...resultados, [id]: resultado };
+      setResultados(novosResultados);
+      const proximo = requisitos.find(
+        (requisito) => possuiBiometria(requisito, cadastrados) && !novosResultados[chave(requisito)],
+      );
+      if (proximo) {
+        window.setTimeout(() => void abrirCamera(chave(proximo)), 250);
+      } else {
+        window.setTimeout(() => void confirmar(), 250);
+      }
+    } catch (error) {
+      if (tentativa >= 5) {
+        toast.error(
+          error instanceof Error
+            ? `${error.message} Limite de 5 tentativas atingido.`
+            : "A biometria não foi validada após 5 tentativas.",
+        );
+        return;
+      }
+      toast.error(
+        `${error instanceof Error ? error.message : "Não foi possível validar a captura."} Tente novamente (${tentativa}/5).`,
+      );
+      window.setTimeout(() => void abrirCamera(id), 250);
+    } finally {
+      setValidando(false);
     }
   }
 
@@ -317,7 +355,7 @@ export function ValidarFacialTransacaoDialog({
                 )}
                 {arquivos[id] && !resultado && (
                   <p className="text-xs text-muted-foreground">
-                    Captura realizada. Clique em verificar biometria.
+                    Captura realizada. A validação foi iniciada automaticamente.
                   </p>
                 )}
                 {resultado && (
@@ -372,7 +410,7 @@ export function ValidarFacialTransacaoDialog({
               validando || salvando || requisitos.some((requisito) => !possuiBiometria(requisito, cadastrados) || !arquivos[chave(requisito)])
             }
           >
-            {validando || salvando ? "Verificando…" : "Verificar biometria"}
+            {validando || salvando ? "Validando…" : "Validar novamente"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -382,8 +420,20 @@ export function ValidarFacialTransacaoDialog({
         open={Boolean(cadastro)}
         onOpenChange={(value) => !value && setCadastro(null)}
         onConcluido={() => {
-          if (cadastro) setCadastrados((atual) => new Set(atual).add(cadastro.id));
-          setCadastro(null);
+          if (!cadastro) return;
+          const concluido = cadastro.id;
+          setCadastrados((atual) => new Set(atual).add(concluido));
+          const proximo = requisitos.find(
+            (requisito) =>
+              requisito.funcionario_id !== concluido &&
+              !requisito.possui_validacao &&
+              !cadastrados.has(requisito.funcionario_id),
+          );
+          setCadastro(proximo ? { id: proximo.funcionario_id, nome: proximo.funcionario_nome } : null);
+          if (!proximo) {
+            const primeiro = requisitos.find((requisito) => requisito.funcionario_id === concluido);
+            if (primeiro) window.setTimeout(() => void abrirCamera(chave(primeiro)), 250);
+          }
         }}
       />
     </Dialog>

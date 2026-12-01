@@ -3,7 +3,7 @@ import { validarIntegridadeManutencoes } from "@/services/equipamentos/manutenca
 
 export const BACKUP_FORMATO = "ALMOXARIFADO_BACKUP";
 export const BACKUP_VERSAO = 9;
-export const BACKUP_DB_VERSAO = 22;
+export const BACKUP_DB_VERSAO = 26;
 
 export const BACKUP_TABELAS = [
   "projetos",
@@ -36,6 +36,7 @@ export const BACKUP_TABELAS = [
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
   "substituicoes_equipamentos",
+  "biometrias_faciais",
 ] as const;
 
 export type BackupTabela = (typeof BACKUP_TABELAS)[number];
@@ -113,6 +114,7 @@ const TABELAS_PROJETO_DIRETO: readonly BackupTabela[] = [
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
   "substituicoes_equipamentos",
+  "biometrias_faciais",
 ];
 
 export interface BackupProjetoIdentidade {
