@@ -7,6 +7,7 @@ import {
   Ban,
   ChevronDown,
   FileDown,
+  History,
   PackageCheck,
   PackageX,
   Search,
@@ -104,6 +105,11 @@ type ConsultaPosse = {
     id: string;
     tipo: string;
     data: string;
+    criadoEm: string;
+    quantidade: number;
+    origem: string;
+    destino: string;
+    referenciaDocumento: string | null | undefined;
     observacoes: string | null | undefined;
   }>;
 };
@@ -126,6 +132,7 @@ export function PainelApropriacoesPage() {
   const [dialogValidacao, setDialogValidacao] = useState(false);
   const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(null);
   const [requisitosValidacao, setRequisitosValidacao] = useState<RequisitoValidacaoTransacao[]>([]);
+  const [movimentacoesSelecionadas, setMovimentacoesSelecionadas] = useState<ConsultaPosse | null>(null);
 
   const dados = useLiveQuery(async () => {
     if (!projetoId) return null;
@@ -209,11 +216,26 @@ export function PainelApropriacoesPage() {
         ultimasMovimentacoes: movimentacoes
           .filter((movimento) => movimento.estoque_equipamento_id === estoque.id)
           .sort((a, b) => `${b.data}|${b.criado_em}|${b.id}`.localeCompare(`${a.data}|${a.criado_em}|${a.id}`))
-          .slice(0, 3)
+          .slice(0, 5)
           .map((movimento) => ({
             id: movimento.id,
             tipo: tituloMovimento(movimento.tipo),
             data: movimento.data,
+            criadoEm: movimento.criado_em,
+            quantidade: movimento.quantidade,
+            origem:
+              movimento.tipo_origem === "FUNCIONARIO"
+                ? funcionarioPorId.get(movimento.origem_id)?.nome ?? movimento.origem_id
+                : movimento.tipo_origem === "EQUIPE"
+                  ? equipes.find((item) => item.id === movimento.origem_id)?.nome ?? movimento.origem_id
+                  : empresas.find((item) => item.id === movimento.origem_id)?.nome ?? movimento.origem_id,
+            destino:
+              movimento.tipo_destino === "FUNCIONARIO"
+                ? funcionarioPorId.get(movimento.destino_id)?.nome ?? movimento.destino_id
+                : movimento.tipo_destino === "EQUIPE"
+                  ? equipes.find((item) => item.id === movimento.destino_id)?.nome ?? movimento.destino_id
+                  : empresas.find((item) => item.id === movimento.destino_id)?.nome ?? movimento.destino_id,
+            referenciaDocumento: movimento.referencia_documento,
             observacoes: movimento.observacoes,
           })),
       });
@@ -638,8 +660,8 @@ export function PainelApropriacoesPage() {
     return <p className="text-sm text-muted-foreground">Carregando painel de apropriações…</p>;
 
   return (
-    <div className="space-y-6 text-[15px] lg:text-base">
-      <header className="flex items-center gap-2 border-b pb-4">
+    <div className="space-y-4 text-[15px] lg:space-y-3 lg:text-base">
+      <header className="flex items-center gap-2 border-b pb-2">
         <ClipboardSignature className="size-5 shrink-0 text-primary" aria-hidden="true" />
         <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
           Painel de apropriações
@@ -670,14 +692,14 @@ export function PainelApropriacoesPage() {
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-xl border bg-card p-1 shadow-sm">
           <TabsTrigger
             value="ATENDIMENTO"
-            className="gap-2 rounded-lg px-3 py-3 text-sm font-semibold transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md data-[state=active]:shadow-primary/25 sm:text-base lg:text-lg"
+            className="gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md data-[state=active]:shadow-primary/25 sm:text-base lg:text-lg"
           >
             <UserRound className="size-4 sm:size-5" aria-hidden="true" />
             Atendimento ao funcionário
           </TabsTrigger>
           <TabsTrigger
             value="CONSULTA"
-            className="gap-2 rounded-lg px-3 py-3 text-sm font-semibold transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md data-[state=active]:shadow-primary/25 sm:text-base lg:text-lg"
+            className="gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md data-[state=active]:shadow-primary/25 sm:text-base lg:text-lg"
           >
             <Search className="size-4 sm:size-5" aria-hidden="true" />
             Consulta de equipamento
@@ -687,7 +709,7 @@ export function PainelApropriacoesPage() {
 
       {modo === "ATENDIMENTO" && (
         <Card className="border-l-4 border-l-primary shadow-sm">
-          <CardHeader className="border-b bg-muted/20 pb-4">
+          <CardHeader className="border-b bg-muted/20 pb-2">
             <div className="flex items-center gap-2">
               <UserRound className="size-4 text-primary" aria-hidden="true" />
               <div>
@@ -698,7 +720,7 @@ export function PainelApropriacoesPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4 p-4">
+          <CardContent className="space-y-2 p-3">
             <Combobox
               opcoes={dados.funcionarios.map((item) => ({
                 value: item.id,
@@ -716,7 +738,7 @@ export function PainelApropriacoesPage() {
               vazio="Nenhum funcionário ativo encontrado."
             />
             {funcionario && (
-              <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="grid gap-2 rounded-xl border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <p className="text-sm text-muted-foreground">Nome</p>
                   <p className="text-base font-semibold lg:text-lg">{funcionario.nome}</p>
@@ -755,7 +777,7 @@ export function PainelApropriacoesPage() {
 
       {modo === "CONSULTA" && (
         <Card className="border-l-4 border-l-amber-500 shadow-sm">
-          <CardHeader className="border-b bg-muted/20 pb-4">
+          <CardHeader className="border-b bg-muted/20 pb-2">
             <div className="flex items-center gap-2">
               <Search className="size-4 text-primary" aria-hidden="true" />
               <div>
@@ -769,7 +791,7 @@ export function PainelApropriacoesPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4 p-4">
+          <CardContent className="space-y-2 p-3">
             <div className="relative">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -799,7 +821,7 @@ export function PainelApropriacoesPage() {
                 {consultasFiltradas.map((item) => (
                   <div
                     key={item.estoque.id}
-                    className="rounded-xl border border-l-4 border-l-sky-500 bg-card p-4 shadow-sm"
+                    className="rounded-xl border border-l-4 border-l-sky-500 bg-card p-3 shadow-sm"
                   >
                     <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                       <div className="min-w-0">
@@ -841,7 +863,7 @@ export function PainelApropriacoesPage() {
                         )}
                       </div>
                     </div>
-                    <div className="mt-4 border-t pt-3">
+                    <div className="mt-3 border-t pt-3">
                       <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
                         Responsável atual
                       </p>
@@ -884,29 +906,22 @@ export function PainelApropriacoesPage() {
                         </div>
                       )}
                     </div>
-                    <div className="mt-4 border-t pt-3">
-                      <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                        Últimas movimentações
+                    <div className="mt-3 flex items-center justify-between gap-3 border-t pt-3">
+                      <p className="text-sm text-muted-foreground">
+                        {item.ultimasMovimentacoes.length
+                          ? `${item.ultimasMovimentacoes.length} últimas movimentações disponíveis`
+                          : "Nenhuma movimentação registrada"}
                       </p>
-                      {item.ultimasMovimentacoes.length === 0 ? (
-                        <p className="mt-2 text-sm text-muted-foreground">Nenhuma movimentação registrada.</p>
-                      ) : (
-                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                          {item.ultimasMovimentacoes.map((movimento) => (
-                            <div key={movimento.id} className="rounded-lg border bg-muted/20 p-3">
-                              <p className="text-sm font-semibold">{movimento.tipo}</p>
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                {new Date(movimento.data).toLocaleString("pt-BR")}
-                              </p>
-                              {movimento.observacoes && (
-                                <p className="mt-1 line-clamp-2 text-xs text-foreground">
-                                  {movimento.observacoes}
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="shrink-0 gap-1.5"
+                        onClick={() => setMovimentacoesSelecionadas(item)}
+                      >
+                        <History className="size-4" aria-hidden="true" />
+                        Ver movimentações
+                      </Button>
                     </div>
                   </div>
                 ))}
@@ -919,7 +934,7 @@ export function PainelApropriacoesPage() {
       {modo === "ATENDIMENTO" &&
         (funcionario ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-3">
               <Resumo
                 label="Itens vinculados"
                 valor={dados.itens.length}
@@ -940,7 +955,7 @@ export function PainelApropriacoesPage() {
               />
             </div>
             <Card className="border-l-4 border-l-emerald-500 shadow-sm">
-              <CardHeader className="flex flex-col gap-3 border-b bg-muted/20 sm:flex-row sm:items-center sm:justify-between">
+              <CardHeader className="flex flex-col gap-2 border-b bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-base font-semibold lg:text-lg">Ficha de atendimento</h2>
                   <p className="text-sm text-muted-foreground lg:text-base">
@@ -986,29 +1001,29 @@ export function PainelApropriacoesPage() {
                     <table className="w-full min-w-[720px] text-base">
                       <thead className="bg-muted/30 text-left text-sm uppercase tracking-wide text-muted-foreground">
                         <tr>
-                          <th className="px-4 py-3">Equipamento</th>
-                          <th className="px-4 py-3">Identificação</th>
-                          <th className="px-4 py-3">Origem</th>
-                          <th className="px-4 py-3 text-right">Quantidade</th>
-                          <th className="px-4 py-3 text-right">Ação</th>
+                          <th className="px-3 py-2">Equipamento</th>
+                          <th className="px-3 py-2">Identificação</th>
+                          <th className="px-3 py-2">Origem</th>
+                          <th className="px-3 py-2 text-right">Quantidade</th>
+                          <th className="px-3 py-2 text-right">Ação</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">
                         {dados.itens.map((item) => (
                           <tr key={item.estoque.id} className="hover:bg-muted/20">
-                            <td className="px-4 py-3">
+                            <td className="px-3 py-2">
                               <p className="font-semibold">{item.equipamento.nome}</p>
                               <p className="text-sm text-muted-foreground">
                                 {referenciasEquipamento(item)}
                               </p>
                             </td>
-                            <td className="px-4 py-3 text-muted-foreground">
+                            <td className="px-3 py-2 text-muted-foreground">
                               <div>{item.identificacao}</div>
                               <div className="mt-1 text-xs">
                                 {referenciasFisicas(item.estoque, item.identificacao)}
                               </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-3 py-2">
                               <p className="font-medium">
                                 {
                                   origemEquipamento(item.estoque, dados.equipes, dados.empresas)
@@ -1022,10 +1037,10 @@ export function PainelApropriacoesPage() {
                                 }
                               </p>
                             </td>
-                            <td className="px-4 py-3 text-right font-semibold">
+                            <td className="px-3 py-2 text-right font-semibold">
                               {num(item.quantidade)}
                             </td>
-                            <td className="px-4 py-3 text-right">
+                            <td className="px-3 py-2 text-right">
                               <div className="flex flex-wrap justify-end gap-2">
                                 <Button
                                   type="button"
@@ -1135,6 +1150,73 @@ export function PainelApropriacoesPage() {
           setRequisitosValidacao([]);
         }}
       />
+
+      <Dialog
+        open={Boolean(movimentacoesSelecionadas)}
+        onOpenChange={(open) => !open && setMovimentacoesSelecionadas(null)}
+      >
+        <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <History className="size-5 text-primary" aria-hidden="true" />
+              Últimas movimentações
+            </DialogTitle>
+            {movimentacoesSelecionadas && (
+              <p className="text-sm text-muted-foreground">
+                {movimentacoesSelecionadas.equipamento.nome} · {movimentacoesSelecionadas.identificacao}
+              </p>
+            )}
+          </DialogHeader>
+          {!movimentacoesSelecionadas?.ultimasMovimentacoes.length ? (
+            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+              Nenhuma movimentação registrada para este equipamento.
+            </p>
+          ) : (
+            <div className="max-h-[65vh] space-y-3 overflow-y-auto pr-1">
+              {movimentacoesSelecionadas.ultimasMovimentacoes.map((movimento) => (
+                <article key={movimento.id} className="rounded-lg border bg-muted/10 p-3 sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold">{movimento.tipo}</h3>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Data da movimentação: {new Date(movimento.data).toLocaleDateString("pt-BR")}
+                        {movimento.criadoEm && ` · Registrada em ${new Date(movimento.criadoEm).toLocaleString("pt-BR")}`}
+                      </p>
+                    </div>
+                    <Badge variant="outline">Quantidade: {num(movimento.quantidade)}</Badge>
+                  </div>
+                  <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                    <div className="rounded-md bg-muted/30 p-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Origem</p>
+                      <p className="mt-1 font-medium">{movimento.origem}</p>
+                    </div>
+                    <div className="rounded-md bg-muted/30 p-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Destino</p>
+                      <p className="mt-1 font-medium">{movimento.destino}</p>
+                    </div>
+                  </div>
+                  {movimento.referenciaDocumento && (
+                    <p className="mt-3 text-sm">
+                      <span className="font-semibold">Documento:</span> {movimento.referenciaDocumento}
+                    </p>
+                  )}
+                  <div className="mt-3 rounded-md border bg-background p-3 text-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Observações</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words">
+                      {movimento.observacoes || "Nenhuma observação registrada."}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setMovimentacoesSelecionadas(null)}>
+              Fechar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={dialogAcao} onOpenChange={(open) => !salvando && setDialogAcao(open)}>
         <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
