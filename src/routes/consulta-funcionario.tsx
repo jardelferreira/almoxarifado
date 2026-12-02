@@ -373,6 +373,7 @@ function FichaResultado({
                 dados.funcionario.matricula && `Matrícula: ${dados.funcionario.matricula}`,
                 dados.funcionario.funcao,
                 dados.funcionario.equipe,
+                dados.funcionario.empresa,
               ]
                 .filter(Boolean)
                 .join(" · ") || "Dados cadastrais"}

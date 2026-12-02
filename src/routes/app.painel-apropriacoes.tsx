@@ -43,6 +43,7 @@ import { getDB } from "@/db/db";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
 import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
 import { movimentacoesEquipamentosRepo } from "@/services/equipamentos/movimentacoes-repo";
+import { tituloMovimento } from "@/services/equipamentos/historico";
 import {
   obterRequisitosValidacaoTransacao,
   type RascunhoMovimentacaoValidavel,
@@ -86,6 +87,8 @@ type ProprietarioConsulta = {
   id: string;
   nome: string;
   matricula: string | null | undefined;
+  equipe: string;
+  empresa: string;
   quantidade: number;
   ativo: boolean;
 };
@@ -97,6 +100,12 @@ type ConsultaPosse = {
   disponivel: number;
   manutencao: number;
   proprietarios: ProprietarioConsulta[];
+  ultimasMovimentacoes: Array<{
+    id: string;
+    tipo: string;
+    data: string;
+    observacoes: string | null | undefined;
+  }>;
 };
 
 export function PainelApropriacoesPage() {
@@ -121,12 +130,13 @@ export function PainelApropriacoesPage() {
   const dados = useLiveQuery(async () => {
     if (!projetoId) return null;
     const db = getDB();
-    const [funcionarios, equipamentos, estoques, equipes, empresas] = await Promise.all([
+    const [funcionarios, equipamentos, estoques, equipes, empresas, movimentacoes] = await Promise.all([
       db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
       db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.equipes.where("projeto_id").equals(projetoId).toArray(),
       db.empresas.where("projeto_id").equals(projetoId).toArray(),
+      db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
     ]);
 
     const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
@@ -179,6 +189,10 @@ export function PainelApropriacoesPage() {
             id,
             nome: funcionario?.nome ?? "Funcionário não localizado",
             matricula: funcionario?.matricula,
+            equipe: equipes.find((item) => item.id === funcionario?.equipe_raiz_id)?.nome ?? "Sem equipe definida",
+            empresa:
+              empresas.find((item) => item.id === funcionario?.empresa_id)?.nome ??
+              "Empresa não informada",
             quantidade,
             ativo: funcionario?.status === "ATIVO",
           };
@@ -192,6 +206,16 @@ export function PainelApropriacoesPage() {
         disponivel: estado.disponivel,
         manutencao: estado.manutencao,
         proprietarios,
+        ultimasMovimentacoes: movimentacoes
+          .filter((movimento) => movimento.estoque_equipamento_id === estoque.id)
+          .sort((a, b) => `${b.data}|${b.criado_em}|${b.id}`.localeCompare(`${a.data}|${a.criado_em}|${a.id}`))
+          .slice(0, 3)
+          .map((movimento) => ({
+            id: movimento.id,
+            tipo: tituloMovimento(movimento.tipo),
+            data: movimento.data,
+            observacoes: movimento.observacoes,
+          })),
       });
       if (apropriado > 0)
         itens.push({ estoque, equipamento, quantidade: apropriado, identificacao });
@@ -692,7 +716,7 @@ export function PainelApropriacoesPage() {
               vazio="Nenhum funcionário ativo encontrado."
             />
             {funcionario && (
-              <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-4">
+              <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-5">
                 <div>
                   <p className="text-sm text-muted-foreground">Nome</p>
                   <p className="text-base font-semibold lg:text-lg">{funcionario.nome}</p>
@@ -714,6 +738,13 @@ export function PainelApropriacoesPage() {
                   <p className="text-sm text-muted-foreground">Equipe</p>
                   <p className="text-base font-medium lg:text-lg">
                     {equipe?.nome ?? "Sem equipe definida"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Empresa</p>
+                  <p className="text-base font-medium lg:text-lg">
+                    {dados.empresas.find((item) => item.id === funcionario.empresa_id)?.nome ??
+                      "Não informada"}
                   </p>
                 </div>
               </div>
@@ -839,10 +870,39 @@ export function PainelApropriacoesPage() {
                                     Matrícula: {proprietario.matricula}
                                   </p>
                                 )}
+                                <p className="mt-1 text-xs text-foreground">
+                                  <span className="font-semibold">Equipe:</span> {proprietario.equipe}
+                                  <span className="mx-1 text-muted-foreground">·</span>
+                                  <span className="font-semibold">Empresa:</span> {proprietario.empresa}
+                                </p>
                               </div>
                               <span className="shrink-0 text-sm font-semibold">
                                 {num(proprietario.quantidade)}
                               </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-4 border-t pt-3">
+                      <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        Últimas movimentações
+                      </p>
+                      {item.ultimasMovimentacoes.length === 0 ? (
+                        <p className="mt-2 text-sm text-muted-foreground">Nenhuma movimentação registrada.</p>
+                      ) : (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                          {item.ultimasMovimentacoes.map((movimento) => (
+                            <div key={movimento.id} className="rounded-lg border bg-muted/20 p-3">
+                              <p className="text-sm font-semibold">{movimento.tipo}</p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {new Date(movimento.data).toLocaleString("pt-BR")}
+                              </p>
+                              {movimento.observacoes && (
+                                <p className="mt-1 line-clamp-2 text-xs text-foreground">
+                                  {movimento.observacoes}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>

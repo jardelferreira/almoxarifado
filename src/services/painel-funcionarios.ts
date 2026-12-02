@@ -156,6 +156,7 @@ export async function montarPublicacaoPainelFuncionarios(
         matricula: funcionario.matricula ?? null,
         funcao: funcionario.funcao ?? null,
         equipe: equipe?.nome ?? null,
+        empresa: empresaPorId.get(funcionario.empresa_id ?? "")?.nome ?? null,
       },
       equipamentos: equipamentosFuncionario.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
       materiais,

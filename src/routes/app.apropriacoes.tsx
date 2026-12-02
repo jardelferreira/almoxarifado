@@ -209,7 +209,11 @@ export function ApropriacoesPage() {
             .map((funcionario) => ({
                 value: funcionario.id,
                 label: funcionario.nome,
-                hint: funcionario.matricula ?? undefined,
+                hint: [
+                    funcionario.matricula,
+                    dados.empresas.find((empresa) => empresa.id === funcionario.empresa_id)?.nome,
+                    dados.equipes.find((equipe) => equipe.id === funcionario.equipe_raiz_id)?.nome,
+                ].filter(Boolean).join(" · ") || undefined,
             }));
     }, [dados]);
 
@@ -831,7 +835,21 @@ export function ApropriacoesPage() {
                             <Input id="quantidade-apropriacao" type="number" min={1} step={1} max={selecionado.estado.disponivel} value={quantidadeOperacao} onChange={(event) => setQuantidadeOperacao(event.target.value)} />
                             <p className="text-xs text-muted-foreground">Disponível no Almoxarifado: {selecionado.estado.disponivel} unidade(s).</p>
                         </div>}
-                        {funcionarioId && <p className="text-xs text-muted-foreground">Equipe: {equipeDoFuncionario.get(funcionarioId) ?? "Sem equipe definida"}</p>}
+                        {funcionarioId && (() => {
+                            const funcionario = dados.funcionarios.find((item) => item.id === funcionarioId);
+                            return (
+                                <div className="grid gap-2 rounded-lg border bg-muted/20 p-3 text-sm sm:grid-cols-2">
+                                    <div>
+                                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Equipe</p>
+                                        <p className="font-medium">{equipeDoFuncionario.get(funcionarioId) ?? "Sem equipe definida"}</p>
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Empresa</p>
+                                        <p className="font-medium">{dados.empresas.find((empresa) => empresa.id === funcionario?.empresa_id)?.nome ?? "Não informada"}</p>
+                                    </div>
+                                </div>
+                            );
+                        })()}
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setDialogApropriar(false)} disabled={salvando}>Cancelar</Button>

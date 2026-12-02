@@ -32,6 +32,7 @@ export interface PainelFuncionarioDados {
     matricula?: string | null;
     funcao?: string | null;
     equipe?: string | null;
+    empresa?: string | null;
   };
   equipamentos: PainelFuncionarioEquipamento[];
   materiais: PainelFuncionarioMaterial[];
