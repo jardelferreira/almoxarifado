@@ -197,8 +197,8 @@ export function CadastrarBiometriaFacialDialog({
 
   return (
     <Dialog open={open} onOpenChange={(valor) => !valor && !enviando && fechar()}>
-      <DialogContent className="w-[calc(100%-1.5rem)] max-w-2xl p-0">
-        <DialogHeader className="border-b border-sidebar-primary/15 bg-gradient-to-r from-sidebar-primary/[0.08] via-background to-background px-6 pb-5 pt-5">
+      <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)]">
+        <DialogHeader className="shrink-0 border-b border-sidebar-primary/15 bg-gradient-to-r from-sidebar-primary/[0.08] via-background to-background px-4 pb-3 pt-4 sm:px-6 sm:pb-5 sm:pt-5">
           <DialogTitle className="flex items-center gap-3 font-display text-xl">
             <span className="flex size-9 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
               <Fingerprint className="size-5" />
@@ -211,7 +211,7 @@ export function CadastrarBiometriaFacialDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 px-6 py-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 [scroll-padding-bottom:8rem] sm:px-6 sm:py-5">
           <div className="rounded-lg border border-sky-300/70 bg-sky-50 px-4 py-3 text-sm leading-5 text-sky-950 dark:bg-sky-950/20 dark:text-sky-100">
               <p className="flex items-center gap-2 font-semibold">
               <Server className="size-4" /> Cadastro pela API facial configurada
@@ -380,7 +380,7 @@ export function CadastrarBiometriaFacialDialog({
           </label>
         </div>
 
-        <DialogFooter className="border-t bg-muted/20 px-6 py-4">
+        <DialogFooter className="shrink-0 border-t bg-muted/20 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
           <Button type="button" variant="outline" onClick={fechar} disabled={enviando}>
             Cancelar
           </Button>

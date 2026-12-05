@@ -797,8 +797,8 @@ function CadastrosPage() {
       </Tabs>
 
       <Dialog open={!!editando} onOpenChange={(o) => !o && setEditando(null)}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-3xl overflow-hidden p-0">
-          <DialogHeader className="border-b border-sidebar-primary/15 bg-gradient-to-r from-sidebar-primary/[0.08] via-background to-background px-6 pb-5 pt-5 shadow-sm">
+        <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)]">
+          <DialogHeader className="shrink-0 border-b border-sidebar-primary/15 bg-gradient-to-r from-sidebar-primary/[0.08] via-background to-background px-4 pb-3 pt-4 shadow-sm sm:px-6 sm:pb-4 sm:pt-5">
             <DialogTitle className="flex items-center gap-3 font-display text-xl">
               <span className="flex size-9 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground shadow-sm">
                 <Pencil className="size-4" />
@@ -838,7 +838,8 @@ function CadastrosPage() {
             </p>
           </DialogHeader>
           {editando && (
-            <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 [scroll-padding-bottom:8rem] sm:px-6 sm:py-5">
+              <div className="grid gap-4 sm:grid-cols-2">
               {editando.aba !== "unidades" && (
                 <Campo
                   label="Nome"
@@ -1197,9 +1198,10 @@ function CadastrosPage() {
                   </div>
                 </>
               )}
+              </div>
             </div>
           )}
-          <DialogFooter className="border-t bg-muted/20 px-6 py-4">
+          <DialogFooter className="shrink-0 border-t bg-muted/20 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
             <Button variant="outline" onClick={() => setEditando(null)}>
               Cancelar
             </Button>
