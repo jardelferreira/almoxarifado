@@ -72,7 +72,7 @@ export function FaceApiSettings({
     const chaveAtual = overrides.apiKey ?? apiKey;
     const clientAtual = overrides.clientId ?? clientId;
     const credenciaisAtuais = overrides.credenciais ?? credenciais;
-    const clientes = credenciaisAtuais.map((cliente) =>
+    const clientesComChave = credenciaisAtuais.map((cliente) =>
       cliente.clientId === clientAtual ? { ...cliente, apiKey: chaveAtual } : cliente,
     );
     const autorizados =
@@ -88,7 +88,7 @@ export function FaceApiSettings({
       apiKey: chaveAtual,
       clientId: clientAtual,
       adminKey: overrides.adminKey ?? adminKey,
-      clients,
+      clients: clientesComChave,
       authorizedSubjectIds: autorizados,
     };
   }

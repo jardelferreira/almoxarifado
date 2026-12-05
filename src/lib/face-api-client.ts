@@ -97,7 +97,7 @@ export async function obterConfiguracaoFaceApi(projetoId?: string): Promise<Face
   if (!projetoId) return configuracaoVazia();
   const existente = await configuracoesRepo.obter(projetoId);
   const face = existente.face_api;
-  const clients = (face.clientes ?? []).map((cliente) => ({
+  const clientesConfigurados = (face.clientes ?? []).map((cliente) => ({
     clientId: cliente.client_id,
     displayName: cliente.display_name,
     apiKey: cliente.api_key,
@@ -105,7 +105,9 @@ export async function obterConfiguracaoFaceApi(projetoId?: string): Promise<Face
     revoked: cliente.revoked,
     createdAt: cliente.created_at,
   }));
-  const ativo = clients.find((cliente) => cliente.clientId === face.client_id_ativo) ?? clients.find((cliente) => !cliente.revoked);
+  const ativo =
+    clientesConfigurados.find((cliente) => cliente.clientId === face.client_id_ativo) ??
+    clientesConfigurados.find((cliente) => !cliente.revoked);
   let adminKey = "";
   let legado: Partial<FaceApiConfig> = {};
   if (typeof window !== "undefined") {
@@ -119,8 +121,8 @@ export async function obterConfiguracaoFaceApi(projetoId?: string): Promise<Face
       }
     }
   }
-  const clientesFinais = clients.length
-    ? clients
+  const clientesFinais = clientesConfigurados.length
+    ? clientesConfigurados
     : legado.clientId && legado.apiKey
       ? [{ clientId: legado.clientId, displayName: "Cliente facial migrado", apiKey: legado.apiKey, scopes: [], revoked: false }]
       : [];
@@ -142,15 +144,15 @@ function normalizarSubjects(valor: unknown): string[] {
 }
 
 export async function salvarConfiguracaoFaceApi(projetoId: string, configuracao: FaceApiConfig): Promise<FaceApiConfig> {
-  const clients = configuracao.clients ?? [];
-  const ativo = clients.find((cliente) => cliente.clientId === configuracao.clientId);
+  const clientesConfigurados = configuracao.clients ?? [];
+  const ativo = clientesConfigurados.find((cliente) => cliente.clientId === configuracao.clientId);
   const normalizada = {
     apiUrl: normalizarUrl(configuracao.apiUrl),
     apiKey: configuracao.apiKey.trim(),
     clientId: configuracao.clientId.trim(),
     adminKey: configuracao.adminKey.trim(),
     authorizedSubjectIds: normalizarSubjects(configuracao.authorizedSubjectIds),
-    clients,
+    clients: clientesConfigurados,
   };
   if (typeof window !== "undefined") {
     window.localStorage.setItem(chaveAdmin(projetoId), normalizada.adminKey);
@@ -159,7 +161,7 @@ export async function salvarConfiguracaoFaceApi(projetoId: string, configuracao:
     face_api: {
       api_url: normalizada.apiUrl,
       client_id_ativo: ativo?.clientId ?? normalizada.clientId,
-      clientes: clients.map((cliente) => ({
+      clientes: clientesConfigurados.map((cliente) => ({
         client_id: cliente.clientId,
         display_name: cliente.displayName,
         api_key: cliente.apiKey,
@@ -170,7 +172,7 @@ export async function salvarConfiguracaoFaceApi(projetoId: string, configuracao:
       subject_ids_autorizados: normalizada.authorizedSubjectIds,
     },
   });
-  return { ...normalizada, projetoId, clients };
+  return { ...normalizada, projetoId, clients: clientesConfigurados };
 }
 
 function headers(apiKey: string): HeadersInit {
