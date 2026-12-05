@@ -346,7 +346,11 @@ function ConfiguracoesPage() {
                       </p>
                     </div>
                   </div>
-                  <FaceApiSettings />
+                  <FaceApiSettings
+                    onFaceApiChange={(faceApi) =>
+                      setRascunho((atual) => (atual ? { ...atual, face_api: faceApi } : atual))
+                    }
+                  />
                 </>
               )}
             </div>

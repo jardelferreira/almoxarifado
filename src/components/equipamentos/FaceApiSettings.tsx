@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Plus, RefreshCw, RotateCcw, Trash2, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
+import type { ConfiguracaoFaceApi } from "@/types/configuracao";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,11 @@ import {
   type FaceApiClient,
 } from "@/lib/face-api-client";
 
-export function FaceApiSettings() {
+export function FaceApiSettings({
+  onFaceApiChange,
+}: {
+  onFaceApiChange?: (configuracao: ConfiguracaoFaceApi) => void;
+}) {
   const [projetoId] = useProjetoAtivoId();
   const [apiUrl, setApiUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -55,19 +60,54 @@ export function FaceApiSettings() {
     });
   }, [projetoId]);
 
-  function configuracaoAtual() {
-    return {
-      projetoId: projetoId ?? "",
-      apiUrl,
-      apiKey,
-      clientId,
-      adminKey,
-      clients: credenciais,
-      authorizedSubjectIds: authorizedSubjectIds
+  function configuracaoAtual(overrides: {
+    apiUrl?: string;
+    apiKey?: string;
+    clientId?: string;
+    adminKey?: string;
+    authorizedSubjectIds?: string[];
+    credenciais?: Array<FaceApiClient & { apiKey: string }>;
+  } = {}) {
+    const urlAtual = overrides.apiUrl ?? apiUrl;
+    const chaveAtual = overrides.apiKey ?? apiKey;
+    const clientAtual = overrides.clientId ?? clientId;
+    const credenciaisAtuais = overrides.credenciais ?? credenciais;
+    const clientes = credenciaisAtuais.map((cliente) =>
+      cliente.clientId === clientAtual ? { ...cliente, apiKey: chaveAtual } : cliente,
+    );
+    const autorizados =
+      overrides.authorizedSubjectIds ??
+      authorizedSubjectIds
         .split(/\r?\n|,/)
         .map((item) => item.trim())
-        .filter(Boolean),
+        .filter(Boolean);
+
+    return {
+      projetoId: projetoId ?? "",
+      apiUrl: urlAtual,
+      apiKey: chaveAtual,
+      clientId: clientAtual,
+      adminKey: overrides.adminKey ?? adminKey,
+      clients,
+      authorizedSubjectIds: autorizados,
     };
+  }
+
+  function informarAlteracao(overrides: Parameters<typeof configuracaoAtual>[0] = {}) {
+    const atual = configuracaoAtual(overrides);
+    onFaceApiChange?.({
+      api_url: atual.apiUrl,
+      client_id_ativo: atual.clientId,
+      clientes: atual.clients.map((cliente) => ({
+        client_id: cliente.clientId,
+        display_name: cliente.displayName,
+        api_key: cliente.apiKey,
+        scopes: cliente.scopes,
+        revoked: cliente.revoked,
+        created_at: cliente.createdAt,
+      })),
+      subject_ids_autorizados: atual.authorizedSubjectIds,
+    });
   }
 
   async function salvar() {
@@ -217,7 +257,11 @@ export function FaceApiSettings() {
             id="face-api-url"
             type="url"
             value={apiUrl}
-            onChange={(event) => setApiUrl(event.target.value)}
+            onChange={(event) => {
+              const valor = event.target.value;
+              setApiUrl(valor);
+              informarAlteracao({ apiUrl: valor });
+            }}
             placeholder="http://127.0.0.1:8767"
             autoComplete="url"
           />
@@ -229,8 +273,11 @@ export function FaceApiSettings() {
             value={clientId}
             onChange={(event) => {
               const cliente = credenciais.find((item) => item.clientId === event.target.value);
-              setClientId(event.target.value);
-              setApiKey(cliente?.apiKey ?? "");
+              const novoClientId = event.target.value;
+              const novaApiKey = cliente?.apiKey ?? "";
+              setClientId(novoClientId);
+              setApiKey(novaApiKey);
+              informarAlteracao({ clientId: novoClientId, apiKey: novaApiKey });
             }}
             className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
@@ -248,7 +295,11 @@ export function FaceApiSettings() {
             id="face-api-key"
             type="password"
             value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
+            onChange={(event) => {
+              const valor = event.target.value;
+              setApiKey(valor);
+              informarAlteracao({ apiKey: valor });
+            }}
             placeholder="X-API-Key"
             autoComplete="off"
           />
@@ -267,7 +318,11 @@ export function FaceApiSettings() {
           <Input
             id="face-client-id"
             value={clientId}
-            onChange={(event) => setClientId(event.target.value)}
+            onChange={(event) => {
+              const valor = event.target.value;
+              setClientId(valor);
+              informarAlteracao({ clientId: valor });
+            }}
             placeholder="ID retornado ao criar o cliente"
             autoComplete="off"
           />
