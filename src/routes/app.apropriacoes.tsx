@@ -408,24 +408,10 @@ export function ApropriacoesPage() {
             }
 
             const almoxarifadoId = await obterAlmoxarifadoId(projetoId);
-            const movimentoValidavel = {
-                projeto_id: projetoId,
-                tipo: "DEVOLUCAO" as const,
-                tipo_origem: "FUNCIONARIO" as const,
-                origem_id: funcionarioDevolucaoId,
-                tipo_destino: "EQUIPE" as const,
-                destino_id: almoxarifadoId,
-            };
-            if (validacao.length === 0) {
-                const requisitos = await obterRequisitosValidacaoTransacao(movimentoValidavel);
-                if (requisitos.length > 0) {
-                    setMovimentoPendente(movimentoValidavel);
-                    setRequisitosValidacao(requisitos);
-                    setAcaoPendente("DEVOLVER");
-                    setDialogValidacao(true);
-                    return;
-                }
-            }
+            // A devolução simples apenas encerra a posse do funcionário e
+            // retorna o equipamento ao Almoxarifado. Ela não deve pedir PIN
+            // nem reconhecimento facial. As demais operações continuam
+            // passando pelo middleware de validação antes de serem gravadas.
 
             await movimentacoesEquipamentosRepo.salvar({
                 projeto_id: projetoId,
