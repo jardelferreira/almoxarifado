@@ -308,9 +308,25 @@ function ConsultaEquipamentosPage() {
       )
       .join("");
     janela.document.write(
-      `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel de equipamentos</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px Arial;color:#17324d}h1{margin:0 0 4px}small{color:#637483}.actions{position:fixed;right:10px;top:10px;display:flex;gap:8px}.actions button{padding:8px 12px;border:0;border-radius:5px;font-weight:700;cursor:pointer}.print{background:#17324d;color:white}.pdf{background:#f59e0b;color:#17202a}.close{background:#e6edf2;color:#17324d}.hint{color:#637483;margin:8px 0 14px}table{width:100%;border-collapse:collapse}th{background:#17324d;color:white;text-align:left;padding:6px}td{padding:5px;border-bottom:1px solid #dbe3e8}tr:nth-child(even) td{background:#f4f7f9}.n{text-align:right}.total td{background:#dceaf2;font-weight:bold;border-top:2px solid #17324d}@media print{.actions,.hint{display:none}}</style></head><body><div class="actions"><button class="print" onclick="window.print()">Imprimir</button><button class="pdf" onclick="window.print()">Salvar como PDF</button><button class="close" onclick="window.close()">Fechar</button></div><h1>Catálogo de equipamentos</h1><div>${esc(dados?.projeto_nome)} · ${itens.length} registro(s) · Atualizado em ${esc(dados?.atualizado_em ? new Date(dados.atualizado_em).toLocaleString("pt-BR") : "—")}</div><p class="hint">Use “Salvar como PDF” e selecione a impressora PDF do sistema.</p><table><thead><tr><th>Equipamento</th><th>Proprietário</th><th>Equipe proprietária</th><th>Identificação / série / patrimônio</th><th>Saldo</th><th>Almox.</th><th>Em uso</th><th>Manut.</th><th>Responsáveis atuais</th></tr></thead><tbody>${rows}<tr class="total"><td>TOTAL</td><td colspan="3"></td><td class="n">${total.saldo}</td><td class="n">${total.almoxarifado}</td><td class="n">${total.emUso}</td><td class="n">${total.manutencao}</td><td></td></tr></tbody></table></body></html>`,
+      `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel de equipamentos</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px Arial;color:#17324d}h1{margin:0 0 4px}small{color:#637483}.actions{position:fixed;right:10px;top:10px;display:flex;gap:8px}.actions button{padding:8px 12px;border:0;border-radius:5px;font-weight:700;cursor:pointer}.print{background:#17324d;color:white}.pdf{background:#f59e0b;color:#17202a}.close{background:#e6edf2;color:#17324d}.hint{color:#637483;margin:8px 0 14px}table{width:100%;border-collapse:collapse}th{background:#17324d;color:white;text-align:left;padding:6px}td{padding:5px;border-bottom:1px solid #dbe3e8}tr:nth-child(even) td{background:#f4f7f9}.n{text-align:right}.total td{background:#dceaf2;font-weight:bold;border-top:2px solid #17324d}@media print{.actions,.hint{display:none}}</style></head><body><div class="actions"><button id="imprimir-relatorio" class="print" type="button">Imprimir</button><button id="salvar-pdf-relatorio" class="pdf" type="button">Salvar como PDF</button><button id="fechar-relatorio" class="close" type="button">Fechar</button></div><h1>Catálogo de equipamentos</h1><div>${esc(dados?.projeto_nome)} · ${itens.length} registro(s) · Atualizado em ${esc(dados?.atualizado_em ? new Date(dados.atualizado_em).toLocaleString("pt-BR") : "—")}</div><p class="hint">“Salvar como PDF” abre a impressão do navegador. Escolha “Salvar em PDF” no destino.</p><table><thead><tr><th>Equipamento</th><th>Proprietário</th><th>Equipe proprietária</th><th>Identificação / série / patrimônio</th><th>Saldo</th><th>Almox.</th><th>Em uso</th><th>Manut.</th><th>Responsáveis atuais</th></tr></thead><tbody>${rows}<tr class="total"><td>TOTAL</td><td colspan="3"></td><td class="n">${total.saldo}</td><td class="n">${total.almoxarifado}</td><td class="n">${total.emUso}</td><td class="n">${total.manutencao}</td><td></td></tr></tbody></table></body></html>`,
     );
     janela.document.close();
+    let acoesConfiguradas = false;
+    const configurarAcoes = () => {
+      if (acoesConfiguradas) return;
+      acoesConfiguradas = true;
+      const imprimir = () => {
+        janela.focus();
+        janela.print();
+      };
+      janela.document.getElementById("imprimir-relatorio")?.addEventListener("click", imprimir);
+      janela.document.getElementById("salvar-pdf-relatorio")?.addEventListener("click", imprimir);
+      janela.document
+        .getElementById("fechar-relatorio")
+        ?.addEventListener("click", () => janela.close());
+    };
+    configurarAcoes();
+    janela.addEventListener("load", configurarAcoes, { once: true });
     janela.focus();
   };
 
