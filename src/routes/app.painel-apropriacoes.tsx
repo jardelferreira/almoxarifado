@@ -429,7 +429,10 @@ export function PainelApropriacoesPage() {
               destino_id: equipeAlmoxarifado,
             };
 
-    if (validacao.length === 0) {
+    // A devolução comum já é uma operação de encerramento da posse do funcionário.
+    // Ela não deve exigir PIN/facial; as validações continuam obrigatórias para
+    // apropriação, transferência, manutenção, baixa e devolução ao fornecedor.
+    if (validacao.length === 0 && acao !== "DEVOLVER") {
       const requisitos = await obterRequisitosValidacaoTransacao(movimentoValidavel);
       if (requisitos.length > 0) {
         setMovimentoPendente(movimentoValidavel);
