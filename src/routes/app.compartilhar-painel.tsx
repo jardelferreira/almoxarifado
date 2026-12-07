@@ -392,46 +392,26 @@ export function CompartilharPainelPage() {
   const sessaoAtiva = Boolean(sessaoExpiraEm && sessaoExpiraEm > Date.now());
 
   return (
-    <div className="space-y-6 text-[15px] lg:text-base">
-      <header className="border-b pb-5">
-        <div className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] text-muted-foreground lg:text-base">
-          <QrCode className="size-4 text-primary" aria-hidden="true" /> Painéis · Compartilhamento
+    <div className="mx-auto w-full max-w-[1400px] space-y-4 text-[15px] lg:space-y-5 lg:text-base">
+      <header className="rounded-2xl border bg-card px-4 py-4 shadow-sm sm:px-6 sm:py-5">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 rounded-xl bg-primary/10 p-2.5 text-primary">
+            <QrCode className="size-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Painéis públicos</p>
+            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight sm:text-3xl">
+              Compartilhar painel
+            </h1>
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-foreground sm:text-base">
+              Publique uma atualização ou reutilize um acesso já criado para consulta.
+            </p>
+          </div>
         </div>
-        <h1 className="mt-1 font-display text-3xl font-bold tracking-tight lg:text-4xl">
-          Compartilhar painéis
-        </h1>
-        <p className="mt-2 max-w-3xl text-base text-muted-foreground lg:text-lg">
-          Sincronize os dados quando necessário e compartilhe os acessos já publicados.
-        </p>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-violet-200 bg-violet-50/70 p-4 dark:border-violet-900 dark:bg-violet-950/20">
-          <div className="flex items-center gap-3">
-            <CloudUpload className="size-5 text-violet-700" />
-            <div>
-              <p className="font-semibold text-violet-950 dark:text-violet-100">Sincronização</p>
-              <p className="text-sm text-violet-800/80 dark:text-violet-200/80">
-                Publica uma nova versão na nuvem.
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 dark:border-sky-900 dark:bg-sky-950/20">
-          <div className="flex items-center gap-3">
-            <Eye className="size-5 text-sky-700" />
-            <div>
-              <p className="font-semibold text-sky-950 dark:text-sky-100">Compartilhamentos</p>
-              <p className="text-sm text-sky-800/80 dark:text-sky-200/80">
-                Copia links, gera QR Codes e envia pelo WhatsApp.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <Tabs defaultValue="sincronizacao" className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 rounded-xl border bg-card p-1">
+      <Tabs defaultValue="sincronizacao" className="space-y-3">
+        <TabsList className="grid h-auto w-full grid-cols-2 rounded-xl border bg-card p-1 shadow-sm">
           <TabsTrigger value="sincronizacao" className="min-h-11 gap-2 text-sm lg:text-base">
             <CloudUpload className="size-4" /> Sincronizar dados
           </TabsTrigger>
@@ -440,24 +420,23 @@ export function CompartilharPainelPage() {
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="sincronizacao" className="space-y-4">
-          <Card className="border-l-4 border-l-violet-500 shadow-sm">
-            <CardHeader className="border-b bg-violet-500/[0.04] pb-4">
+        <TabsContent value="sincronizacao" className="space-y-3">
+          <Card className="overflow-hidden border-l-4 border-l-violet-500 shadow-sm">
+            <CardHeader className="border-b bg-violet-500/[0.04] px-4 py-4 sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="rounded-xl bg-violet-500/10 p-2.5 text-violet-700">
                   <CloudUpload className="size-5" />
                 </div>
                 <div>
                   <h2 className="text-base font-semibold lg:text-lg">Atualizar dados publicados</h2>
-                  <p className="mt-1 text-sm text-muted-foreground lg:text-base">
-                    Escolha qual painel receberá os dados atuais do projeto. Esta é a única área que
-                    solicita a senha.
+                  <p className="mt-1 text-sm leading-5 text-foreground">
+                    A senha é solicitada somente para publicar dados novos na nuvem.
                   </p>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4 p-4">
-              <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-4">
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              <div className="rounded-xl border-2 border-primary/25 bg-primary/[0.03] p-3.5 sm:p-4">
                 <label className="block space-y-2">
                   <span className="flex items-center gap-2 text-sm font-semibold">
                     <LockKeyhole className="size-4 text-primary" /> Senha do projeto
@@ -476,16 +455,24 @@ export function CompartilharPainelPage() {
                 </label>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold">Escolha o que deseja atualizar</h3>
+                    <p className="text-sm text-muted-foreground">Cada opção publica apenas os dados necessários para aquele painel.</p>
+                  </div>
+                  {publicando && <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-label="Sincronizando" />}
+                </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
                 <Button
                   onClick={() => void publicar()}
                   disabled={publicando}
-                  className="h-auto min-h-14 justify-start whitespace-normal py-3 text-left"
+                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
                 >
                   <Share2 className="mr-2 size-5 shrink-0" />
                   <span>
                     <span className="block font-semibold">Sincronizar ficha</span>
-                    <span className="block text-xs font-normal opacity-85">
+                    <span className="block text-xs font-normal opacity-85 sm:mt-1">
                       Funcionários, CPF, PIN e equipamentos
                     </span>
                   </span>
@@ -494,12 +481,12 @@ export function CompartilharPainelPage() {
                   variant="outline"
                   onClick={() => void publicarEstoque()}
                   disabled={publicando}
-                  className="h-auto min-h-14 justify-start whitespace-normal py-3 text-left"
+                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
                 >
                   <PackageSearch className="mr-2 size-5 shrink-0" />
                   <span>
                     <span className="block font-semibold">Sincronizar estoque</span>
-                    <span className="block text-xs font-normal text-muted-foreground">
+                    <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
                       Saldo, unidade, equipe e situação
                     </span>
                   </span>
@@ -508,16 +495,17 @@ export function CompartilharPainelPage() {
                   variant="outline"
                   onClick={() => void publicarEquipamentos()}
                   disabled={publicando}
-                  className="h-auto min-h-14 justify-start whitespace-normal py-3 text-left"
+                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
                 >
                   <Boxes className="mr-2 size-5 shrink-0" />
                   <span>
                     <span className="block font-semibold">Sincronizar equipamentos</span>
-                    <span className="block text-xs font-normal text-muted-foreground">
+                    <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
                       Origem, responsáveis e situação
                     </span>
                   </span>
                 </Button>
+              </div>
               </div>
 
               <div className="flex items-start gap-2 rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
@@ -536,17 +524,20 @@ export function CompartilharPainelPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="compartilhar" className="space-y-4">
-          <div className="rounded-xl border bg-muted/20 p-4 text-sm text-muted-foreground">
-            <p className="font-semibold text-foreground">Acessos sem nova sincronização</p>
+        <TabsContent value="compartilhar" className="space-y-3">
+          <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-3.5 text-sm">
+            <Eye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <div>
+            <p className="font-semibold text-foreground">Acessos publicados</p>
             <p className="mt-1">
               Os links e QR Codes abaixo podem ser reutilizados. A senha não é necessária para
               copiar, baixar, imprimir ou enviar um acesso já publicado.
             </p>
+            </div>
           </div>
 
-          <Card className="border-l-4 border-l-sky-500 shadow-sm">
-            <CardHeader className="border-b bg-sky-500/[0.04] pb-4">
+          <Card className="overflow-hidden border-l-4 border-l-sky-500 shadow-sm">
+            <CardHeader className="border-b bg-sky-500/[0.04] px-4 py-3.5 sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="rounded-xl bg-sky-500/10 p-2.5 text-sky-700">
                   <Share2 className="size-5" />
@@ -559,13 +550,13 @@ export function CompartilharPainelPage() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-4">
+            <CardContent className="p-3.5 sm:p-5">
               {compartilhamento ? (
-                <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
+                <div className="grid gap-4 sm:grid-cols-[132px_minmax(0,1fr)] sm:items-center lg:grid-cols-[168px_minmax(0,1fr)]">
                   <img
                     src={compartilhamento.qrDataUrl}
                     alt="QR Code da ficha do funcionário"
-                    className="mx-auto aspect-square w-44 rounded-xl border bg-white p-2"
+                    className="mx-auto aspect-square w-32 rounded-xl border bg-white p-2 sm:w-full"
                   />
                   <div className="min-w-0 space-y-3">
                     <p className="text-sm text-muted-foreground">
@@ -607,8 +598,8 @@ export function CompartilharPainelPage() {
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-amber-500 shadow-sm">
-            <CardHeader className="border-b bg-amber-500/[0.04] pb-4">
+          <Card className="overflow-hidden border-l-4 border-l-amber-500 shadow-sm">
+            <CardHeader className="border-b bg-amber-500/[0.04] px-4 py-3.5 sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="rounded-xl bg-amber-500/10 p-2.5 text-amber-700">
                   <PackageSearch className="size-5" />
@@ -621,13 +612,13 @@ export function CompartilharPainelPage() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-4">
+            <CardContent className="p-3.5 sm:p-5">
               {compartilhamentoEstoque ? (
-                <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
+                <div className="grid gap-4 sm:grid-cols-[132px_minmax(0,1fr)] sm:items-center lg:grid-cols-[168px_minmax(0,1fr)]">
                   <img
                     src={compartilhamentoEstoque.qrDataUrl}
                     alt="QR Code da consulta de estoque"
-                    className="mx-auto aspect-square w-44 rounded-xl border bg-white p-2"
+                    className="mx-auto aspect-square w-32 rounded-xl border bg-white p-2 sm:w-full"
                   />
                   <div className="min-w-0 space-y-3">
                     <p className="text-sm text-muted-foreground">
@@ -684,8 +675,8 @@ export function CompartilharPainelPage() {
             </CardContent>
           </Card>
 
-          <Card className="border-l-4 border-l-emerald-500 shadow-sm">
-            <CardHeader className="border-b bg-emerald-500/[0.04] pb-4">
+          <Card className="overflow-hidden border-l-4 border-l-emerald-500 shadow-sm">
+            <CardHeader className="border-b bg-emerald-500/[0.04] px-4 py-3.5 sm:px-6">
               <div className="flex items-start gap-3">
                 <div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-700">
                   <Boxes className="size-5" />
@@ -698,10 +689,10 @@ export function CompartilharPainelPage() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="p-4">
+            <CardContent className="p-3.5 sm:p-5">
               {compartilhamentoEquipamentos ? (
-                <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
-                  <img src={compartilhamentoEquipamentos.qrDataUrl} alt="QR Code do painel de equipamentos" className="mx-auto aspect-square w-44 rounded-xl border bg-white p-2" />
+                <div className="grid gap-4 sm:grid-cols-[132px_minmax(0,1fr)] sm:items-center lg:grid-cols-[168px_minmax(0,1fr)]">
+                  <img src={compartilhamentoEquipamentos.qrDataUrl} alt="QR Code do painel de equipamentos" className="mx-auto aspect-square w-32 rounded-xl border bg-white p-2 sm:w-full" />
                   <div className="min-w-0 space-y-3">
                     <p className="text-sm text-muted-foreground">
                       {compartilhamentoEquipamentos.itens} registro(s) publicado(s) em {new Date(compartilhamentoEquipamentos.publicadoEm).toLocaleString("pt-BR")}.
