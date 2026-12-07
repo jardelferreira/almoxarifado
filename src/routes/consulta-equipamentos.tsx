@@ -7,7 +7,6 @@ import {
   FileDown,
   FileSpreadsheet,
   History,
-  Loader2,
   PackageCheck,
   RefreshCw,
   Search,
@@ -21,11 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { consultarPainelEquipamentosNuvem } from "@/lib/painel-equipamentos-r2";
-import type {
-  PainelEquipamentoItem,
-  PainelEquipamentosDados,
-  PainelEquipamentoStatus,
-} from "@/types";
+import type { PainelEquipamentosDados, PainelEquipamentoStatus } from "@/types";
 import { num } from "@/utils/format";
 
 export const Route = createFileRoute("/consulta-equipamentos")({
@@ -46,11 +41,11 @@ const statusLabels: Record<PainelEquipamentoStatus, string> = {
   OUTRO: "Outra situação",
 };
 const statusClass: Record<PainelEquipamentoStatus, string> = {
-  ALMOXARIFADO: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  EM_USO: "border-blue-200 bg-blue-50 text-blue-800",
-  MANUTENCAO: "border-amber-200 bg-amber-50 text-amber-900",
-  SEM_SALDO: "border-slate-200 bg-slate-100 text-slate-700",
-  OUTRO: "border-violet-200 bg-violet-50 text-violet-800",
+  ALMOXARIFADO: "border-success/35 bg-success/10 text-foreground",
+  EM_USO: "border-primary/30 bg-primary/10 text-primary",
+  MANUTENCAO: "border-warning/45 bg-warning/15 text-foreground",
+  SEM_SALDO: "border-border bg-muted text-muted-foreground",
+  OUTRO: "border-accent/45 bg-accent/20 text-foreground",
 };
 
 function MultiFiltro({
@@ -336,17 +331,11 @@ function ConsultaEquipamentosPage() {
       }
     } else await carregar();
   };
-  if (carregando && !dados)
-    return (
-      <div className="flex min-h-screen items-center justify-center gap-2 text-sm">
-        <Loader2 className="size-4 animate-spin" />
-        Carregando painel de equipamentos…
-      </div>
-    );
+  if (carregando && !dados) return <ConsultaEquipamentosSkeleton />;
   return (
-    <main className="min-h-screen bg-slate-50 p-3 text-slate-900 sm:p-5 lg:p-6">
+    <main className="min-h-screen bg-background p-3 text-foreground sm:p-5 lg:p-6">
       <div className="mx-auto max-w-[1600px] space-y-3 sm:space-y-4">
-        <header className="rounded-2xl border bg-white p-4 shadow-sm sm:p-5">
+        <header className="rounded-2xl border-l-4 border-l-accent bg-card p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
@@ -355,8 +344,9 @@ function ConsultaEquipamentosPage() {
               <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
                 Painel de equipamentos
               </h1>
-              <p className="mt-1 truncate text-sm text-slate-700" title={dados?.projeto_nome}>
-                {dados?.projeto_nome} <span className="text-slate-400">·</span> leitura somente
+              <p className="mt-1 truncate text-sm text-foreground" title={dados?.projeto_nome}>
+                {dados?.projeto_nome} <span className="text-muted-foreground">·</span> leitura
+                somente
               </p>
             </div>
             <Button
@@ -370,7 +360,7 @@ function ConsultaEquipamentosPage() {
             </Button>
           </div>
           {novaAtualizacao && (
-            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-warning/45 bg-warning/10 p-3 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between">
               <span className="font-medium">Há uma nova atualização publicada.</span>
               <Button size="sm" className="w-full sm:w-auto" onClick={() => void atualizar()}>
                 Aplicar atualização
@@ -383,25 +373,25 @@ function ConsultaEquipamentosPage() {
             label="Saldo total"
             value={total.saldo}
             icon={<Boxes className="size-4" />}
-            tone="slate"
+            tone="primary"
           />
           <Metric
             label="No Almoxarifado"
             value={total.almoxarifado}
             icon={<PackageCheck className="size-4" />}
-            tone="emerald"
+            tone="success"
           />
           <Metric
             label="Em uso"
             value={total.emUso}
             icon={<UserRound className="size-4" />}
-            tone="blue"
+            tone="primary"
           />
           <Metric
             label="Manutenção"
             value={total.manutencao}
             icon={<History className="size-4" />}
-            tone="amber"
+            tone="warning"
           />
         </section>
         <Card className="overflow-visible">
@@ -410,7 +400,7 @@ function ConsultaEquipamentosPage() {
               <SlidersHorizontal className="size-4 text-primary" />
               <div>
                 <h2 className="font-semibold">Pesquisar e filtrar</h2>
-                <p className="text-xs text-slate-600">
+                <p className="text-xs text-muted-foreground">
                   Selecione mais de uma opção para combinar resultados.
                 </p>
               </div>
@@ -419,7 +409,7 @@ function ConsultaEquipamentosPage() {
           <CardContent className="space-y-3 p-3 sm:p-4">
             <div className="flex flex-col gap-2 lg:flex-row">
               <div className="relative min-w-0 flex-1">
-                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={busca}
                   onChange={(e) => setBusca(e.target.value)}
@@ -465,7 +455,7 @@ function ConsultaEquipamentosPage() {
             </div>
             {temFiltros && (
               <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
-                <span className="font-semibold text-slate-700">Filtros ativos:</span>
+                <span className="font-semibold text-foreground">Filtros ativos:</span>
                 {busca.trim() && (
                   <FilterChip label={`Busca: ${busca.trim()}`} onRemove={() => setBusca("")} />
                 )}
@@ -478,7 +468,7 @@ function ConsultaEquipamentosPage() {
                 ))}
               </div>
             )}
-            <div className="flex flex-col gap-3 border-t pt-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-t pt-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <span className="font-medium">
                 Exibindo {itens.length} de {dados?.itens.length ?? 0} registro(s)
               </span>
@@ -501,7 +491,7 @@ function ConsultaEquipamentosPage() {
         <Card className="overflow-hidden shadow-sm">
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
-              <thead className="bg-slate-100 text-left text-xs uppercase tracking-wide">
+              <thead className="bg-primary/10 text-left text-xs uppercase tracking-wide text-primary">
                 <tr>
                   {[
                     "Equipamento",
@@ -521,17 +511,17 @@ function ConsultaEquipamentosPage() {
               </thead>
               <tbody className="divide-y">
                 {itens.map((item) => (
-                  <tr key={item.id} className="transition-colors hover:bg-slate-50">
+                  <tr key={item.id} className="transition-colors hover:bg-primary/[0.04]">
                     <td className="px-4 py-3">
                       <strong>{item.nome}</strong>
-                      <div className="text-xs text-slate-600">
+                      <div className="text-xs text-muted-foreground">
                         {[item.marca, item.modelo, item.categoria].filter(Boolean).join(" · ") ||
                           "Sem características"}
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div>{item.proprietario ?? "Não informado"}</div>
-                      <div className="text-xs text-slate-600">
+                      <div className="text-xs text-muted-foreground">
                         Equipe: {item.equipe_proprietaria ?? "Projeto inteiro"} · {item.vinculo}
                       </div>
                     </td>
@@ -550,7 +540,7 @@ function ConsultaEquipamentosPage() {
                     <td className="px-4 py-3 text-right">{num(item.manutencao)}</td>
                     <td className="px-4 py-3 text-xs">
                       {item.responsaveis.join(", ") || "—"}
-                      <div className="mt-1 text-slate-500">
+                      <div className="mt-1 text-muted-foreground">
                         {item.ultima_movimentacao
                           ? `${item.ultima_movimentacao.tipo} · ${item.ultima_movimentacao.data}`
                           : "Sem movimentações"}
@@ -563,11 +553,14 @@ function ConsultaEquipamentosPage() {
           </div>
           <div className="grid gap-3 p-3 md:hidden">
             {itens.map((item) => (
-              <article key={item.id} className="rounded-xl border bg-white p-4 shadow-sm">
+              <article
+                key={item.id}
+                className="rounded-xl border-l-4 border-l-primary/40 bg-card p-4 shadow-sm"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="font-semibold">{item.nome}</h2>
-                    <p className="text-xs text-slate-600">
+                    <p className="text-xs text-muted-foreground">
                       {[item.marca, item.modelo].filter(Boolean).join(" · ") ||
                         "Sem características"}
                     </p>
@@ -576,30 +569,30 @@ function ConsultaEquipamentosPage() {
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <dt className="text-slate-500">Proprietário</dt>
+                    <dt className="text-muted-foreground">Proprietário</dt>
                     <dd className="font-medium">{item.proprietario ?? "Não informado"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Equipe</dt>
+                    <dt className="text-muted-foreground">Equipe</dt>
                     <dd className="font-medium">{item.equipe_proprietaria ?? "Projeto inteiro"}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Saldo</dt>
+                    <dt className="text-muted-foreground">Saldo</dt>
                     <dd className="font-medium">{item.saldo}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Em uso</dt>
+                    <dt className="text-muted-foreground">Em uso</dt>
                     <dd className="font-medium">{item.em_uso}</dd>
                   </div>
                 </dl>
-                <p className="mt-2 text-xs text-slate-600">
+                <p className="mt-2 text-xs text-muted-foreground">
                   {[item.identificacao, item.serial, item.patrimonio].filter(Boolean).join(" · ") ||
                     "Sem identificação"}
                 </p>
                 <p className="mt-2 text-xs">
                   Responsáveis: {item.responsaveis.join(", ") || "Nenhum"}
                 </p>
-                <p className="mt-2 flex items-start gap-1.5 border-t pt-2 text-xs text-slate-600">
+                <p className="mt-2 flex items-start gap-1.5 border-t pt-2 text-xs text-muted-foreground">
                   <History className="mt-0.5 size-3.5 shrink-0" />
                   {item.ultima_movimentacao
                     ? `${item.ultima_movimentacao.tipo} · ${item.ultima_movimentacao.data}`
@@ -609,12 +602,12 @@ function ConsultaEquipamentosPage() {
             ))}
           </div>
           {!itens.length && (
-            <p className="p-12 text-center text-sm text-slate-600">
+            <p className="p-12 text-center text-sm text-muted-foreground">
               Nenhum equipamento corresponde aos filtros atuais.
             </p>
           )}
         </Card>
-        <p className="text-center text-xs text-slate-500">
+        <p className="text-center text-xs text-muted-foreground">
           Atualizado em{" "}
           {dados?.atualizado_em ? new Date(dados.atualizado_em).toLocaleString("pt-BR") : "—"}. O
           painel verifica novas publicações automaticamente a cada 5 minutos.
@@ -638,6 +631,67 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
+function ConsultaEquipamentosSkeleton() {
+  return (
+    <main
+      className="min-h-screen bg-background p-3 sm:p-5 lg:p-6"
+      aria-busy="true"
+      aria-live="polite"
+    >
+      <div className="mx-auto max-w-[1600px] space-y-3 sm:space-y-4">
+        <section className="rounded-2xl border-l-4 border-l-accent bg-card p-4 shadow-sm sm:p-5">
+          <div className="flex items-start gap-3">
+            <div className="size-10 animate-pulse rounded-xl bg-primary/10" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <SkeletonLine className="w-36" />
+              <SkeletonLine className="h-8 w-64" />
+              <SkeletonLine className="w-80 max-w-full" />
+            </div>
+            <SkeletonLine className="hidden h-11 w-28 sm:block" />
+          </div>
+        </section>
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }, (_, index) => (
+            <SkeletonMetric key={index} />
+          ))}
+        </section>
+        <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
+          <div className="space-y-3 border-b p-4">
+            <SkeletonLine className="h-5 w-44" />
+            <SkeletonLine className="h-11 w-full" />
+            <div className="flex gap-2 overflow-hidden">
+              {Array.from({ length: 4 }, (_, index) => (
+                <SkeletonLine key={index} className="h-10 w-32 shrink-0" />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3 p-4">
+            {Array.from({ length: 5 }, (_, index) => (
+              <SkeletonLine key={index} className="h-14 w-full" />
+            ))}
+          </div>
+        </section>
+        <p className="text-center text-xs text-muted-foreground">
+          Preparando a consulta de equipamentos…
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function SkeletonLine({ className = "" }: { className?: string }) {
+  return <div className={`animate-pulse rounded-md bg-muted ${className}`} aria-hidden="true" />;
+}
+
+function SkeletonMetric() {
+  return (
+    <div className="rounded-xl border bg-card p-4 shadow-sm">
+      <SkeletonLine className="h-3 w-28" />
+      <SkeletonLine className="mt-3 h-8 w-16" />
+    </div>
+  );
+}
+
 function Metric({
   label,
   value,
@@ -647,13 +701,12 @@ function Metric({
   label: string;
   value: number;
   icon: ReactNode;
-  tone: "slate" | "emerald" | "blue" | "amber";
+  tone: "primary" | "success" | "warning";
 }) {
   const tones = {
-    slate: "border-slate-200 bg-white text-slate-700",
-    emerald: "border-emerald-200 bg-emerald-50/60 text-emerald-800",
-    blue: "border-blue-200 bg-blue-50/60 text-blue-800",
-    amber: "border-amber-200 bg-amber-50/60 text-amber-900",
+    primary: "border-primary/25 bg-primary/[0.04] text-primary",
+    success: "border-success/30 bg-success/[0.06] text-foreground",
+    warning: "border-warning/40 bg-warning/[0.08] text-foreground",
   };
   return (
     <Card className={tones[tone]}>
