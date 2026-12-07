@@ -696,30 +696,66 @@ function EquipamentosPage() {
   }), [equipamentos, filtroOperacionais, resumoFiltradoPorEquipamento]);
 
   const opcoesFiltroDinamicas = useMemo(() => {
-    const categoriasPresentes = new Set(filtrados.map((item) => item.categoria_id));
-    const controlesPresentes = new Set(filtrados.map((item) => item.tipo_controle));
-    const situacoesPresentes = new Set(filtrados.map((item) => item.ativo === false ? "INATIVO" : item.situacao === "PLANEJADO" ? "PLANEJADO" : "ATIVO"));
-    const proprietariosPresentes = new Set<string>();
-    const equipesPresentes = new Set<string>();
-    const vinculosPresentes = new Set<string>();
+    type CampoFiltro = "categoria" | "proprietario" | "equipe" | "controle" | "vinculo" | "situacao";
+    const selecionadosPorCampo: Record<CampoFiltro, string[]> = {
+      categoria: filtroCategorias,
+      proprietario: filtroProprietarios,
+      equipe: filtroEquipes,
+      controle: filtroControles,
+      vinculo: filtroVinculos,
+      situacao: filtroSituacoes,
+    };
+    const presentes = (campo: CampoFiltro) => {
+      const categoriasPresentes = new Set<string>();
+      const controlesPresentes = new Set<string>();
+      const situacoesPresentes = new Set<string>();
+      const proprietariosPresentes = new Set<string>();
+      const equipesPresentes = new Set<string>();
+      const vinculosPresentes = new Set<string>();
 
-    for (const equipamento of filtrados) {
-      for (const registro of estoquesFiltradosPorEquipamento.get(equipamento.id) ?? []) {
-        proprietariosPresentes.add(registro.empresa_id);
-        equipesPresentes.add(registro.equipe_id ?? "__projeto__");
-        vinculosPresentes.add(registro.vinculo);
+      for (const equipamento of equipamentos) {
+        const situacao = equipamento.ativo === false ? "INATIVO" : equipamento.situacao === "PLANEJADO" ? "PLANEJADO" : "ATIVO";
+        if (campo !== "categoria" && filtroCategorias.length && !filtroCategorias.includes(equipamento.categoria_id)) continue;
+        if (campo !== "controle" && filtroControles.length && !filtroControles.includes(equipamento.tipo_controle)) continue;
+        if (campo !== "situacao" && filtroSituacoes.length && !filtroSituacoes.includes(situacao)) continue;
+        const registros = (estoquePorEquipamento.get(equipamento.id) ?? []).filter((registro) => {
+          if (registro.ativo === false) return false;
+          if (campo !== "proprietario" && filtroProprietarios.length && !filtroProprietarios.includes(registro.empresa_id)) return false;
+          if (campo !== "equipe" && filtroEquipes.length && !filtroEquipes.includes(registro.equipe_id ?? "__projeto__")) return false;
+          if (campo !== "vinculo" && filtroVinculos.length && !filtroVinculos.includes(registro.vinculo)) return false;
+          if (!busca.trim()) return true;
+          return [equipamento.nome, equipamento.marca, equipamento.modelo, equipamento.descricao, categoriaPorId.get(equipamento.categoria_id), empresaPorId.get(registro.empresa_id), equipePorId.get(registro.equipe_id ?? "") ?? "Projeto inteiro", registro.patrimonio, registro.identificacao, registro.serial, registro.vinculo].join(" ").toLowerCase().includes(busca.trim().toLowerCase());
+        });
+        const temRegistro = registros.length > 0 || (!filtroProprietarios.length && !filtroEquipes.length && !filtroVinculos.length && !busca.trim());
+        if (!temRegistro) continue;
+        categoriasPresentes.add(equipamento.categoria_id);
+        controlesPresentes.add(equipamento.tipo_controle);
+        situacoesPresentes.add(situacao);
+        for (const registro of registros) {
+          proprietariosPresentes.add(registro.empresa_id);
+          equipesPresentes.add(registro.equipe_id ?? "__projeto__");
+          vinculosPresentes.add(registro.vinculo);
+        }
       }
-    }
+      return { categoriasPresentes, controlesPresentes, situacoesPresentes, proprietariosPresentes, equipesPresentes, vinculosPresentes };
+    };
+    const categoria = presentes("categoria");
+    const proprietario = presentes("proprietario");
+    const equipe = presentes("equipe");
+    const controle = presentes("controle");
+    const vinculo = presentes("vinculo");
+    const situacao = presentes("situacao");
+    const comSelecionados = (valores: string[], selecionados: string[]) => [...new Set([...valores, ...selecionados])];
 
     return {
-      categorias: categorias.filter((item) => categoriasPresentes.has(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
-      proprietarios: empresas.filter((item) => proprietariosPresentes.has(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
-      equipes: [{ value: "__projeto__", label: "Todo o projeto" }, ...equipes.map((item) => ({ value: item.id, label: item.nome }))].filter((item) => equipesPresentes.has(item.value)).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
-      controles: [{ value: "INDIVIDUAL", label: "Individual" }, { value: "QUANTITATIVO", label: "Quantitativo" }].filter((item) => controlesPresentes.has(item.value)),
-      vinculos: [{ value: "PROPRIO", label: "Próprio" }, { value: "ALUGADO", label: "Alugado" }, { value: "EMPRESTIMO", label: "Empréstimo" }].filter((item) => vinculosPresentes.has(item.value)),
-      situacoes: [{ value: "ATIVO", label: "Operacional" }, { value: "PLANEJADO", label: "Planejado" }, { value: "INATIVO", label: "Inativo" }].filter((item) => situacoesPresentes.has(item.value)),
+      categorias: categorias.filter((item) => comSelecionados([...categoria.categoriasPresentes], selecionadosPorCampo.categoria).includes(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      proprietarios: empresas.filter((item) => comSelecionados([...proprietario.proprietariosPresentes], selecionadosPorCampo.proprietario).includes(item.id)).map((item) => ({ value: item.id, label: item.nome })).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      equipes: [{ value: "__projeto__", label: "Todo o projeto" }, ...equipes.map((item) => ({ value: item.id, label: item.nome }))].filter((item) => comSelecionados([...equipe.equipesPresentes], selecionadosPorCampo.equipe).includes(item.value)).sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+      controles: [{ value: "INDIVIDUAL", label: "Individual" }, { value: "QUANTITATIVO", label: "Quantitativo" }].filter((item) => comSelecionados([...controle.controlesPresentes], selecionadosPorCampo.controle).includes(item.value)),
+      vinculos: [{ value: "PROPRIO", label: "Próprio" }, { value: "ALUGADO", label: "Alugado" }, { value: "EMPRESTIMO", label: "Empréstimo" }].filter((item) => comSelecionados([...vinculo.vinculosPresentes], selecionadosPorCampo.vinculo).includes(item.value)),
+      situacoes: [{ value: "ATIVO", label: "Operacional" }, { value: "PLANEJADO", label: "Planejado" }, { value: "INATIVO", label: "Inativo" }].filter((item) => comSelecionados([...situacao.situacoesPresentes], selecionadosPorCampo.situacao).includes(item.value)),
     };
-  }, [categorias, empresas, equipes, estoquesFiltradosPorEquipamento, filtrados]);
+  }, [busca, categoriaPorId, categorias, empresas, equipePorId, equipes, equipamentos, estoquePorEquipamento, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
 
   const atualizarCampo = <K extends keyof Formulario>(campo: K, valor: Formulario[K]) => setFormulario((atual) => ({ ...atual, [campo]: valor }));
   const atualizarEstoque = <K extends keyof EstoqueFormulario>(campo: K, valor: EstoqueFormulario[K]) => setEstoqueFormulario((atual) => ({ ...atual, [campo]: valor }));

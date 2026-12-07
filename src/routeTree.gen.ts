@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as CompartilharProjetoRouteImport } from './routes/compartilhar-projeto'
+import { Route as ConsultaEquipamentosRouteImport } from './routes/consulta-equipamentos'
 import { Route as ConsultaEstoqueRouteImport } from './routes/consulta-estoque'
 import { Route as ConsultaFuncionarioRouteImport } from './routes/consulta-funcionario'
 import { Route as ConsultaInventarioRouteImport } from './routes/consulta-inventario'
@@ -58,6 +59,11 @@ const AppRoute = AppRouteImport.update({
 const CompartilharProjetoRoute = CompartilharProjetoRouteImport.update({
   id: '/compartilhar-projeto',
   path: '/compartilhar-projeto',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConsultaEquipamentosRoute = ConsultaEquipamentosRouteImport.update({
+  id: '/consulta-equipamentos',
+  path: '/consulta-equipamentos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConsultaEstoqueRoute = ConsultaEstoqueRouteImport.update({
@@ -233,6 +239,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/compartilhar-projeto': typeof CompartilharProjetoRoute
+  '/consulta-equipamentos': typeof ConsultaEquipamentosRoute
   '/consulta-estoque': typeof ConsultaEstoqueRoute
   '/consulta-funcionario': typeof ConsultaFuncionarioRoute
   '/consulta-inventario': typeof ConsultaInventarioRoute
@@ -269,6 +276,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/compartilhar-projeto': typeof CompartilharProjetoRoute
+  '/consulta-equipamentos': typeof ConsultaEquipamentosRoute
   '/consulta-estoque': typeof ConsultaEstoqueRoute
   '/consulta-funcionario': typeof ConsultaFuncionarioRoute
   '/consulta-inventario': typeof ConsultaInventarioRoute
@@ -307,6 +315,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/compartilhar-projeto': typeof CompartilharProjetoRoute
+  '/consulta-equipamentos': typeof ConsultaEquipamentosRoute
   '/consulta-estoque': typeof ConsultaEstoqueRoute
   '/consulta-funcionario': typeof ConsultaFuncionarioRoute
   '/consulta-inventario': typeof ConsultaInventarioRoute
@@ -346,6 +355,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/compartilhar-projeto'
+    | '/consulta-equipamentos'
     | '/consulta-estoque'
     | '/consulta-funcionario'
     | '/consulta-inventario'
@@ -382,6 +392,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/compartilhar-projeto'
+    | '/consulta-equipamentos'
     | '/consulta-estoque'
     | '/consulta-funcionario'
     | '/consulta-inventario'
@@ -419,6 +430,7 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/compartilhar-projeto'
+    | '/consulta-equipamentos'
     | '/consulta-estoque'
     | '/consulta-funcionario'
     | '/consulta-inventario'
@@ -457,6 +469,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   CompartilharProjetoRoute: typeof CompartilharProjetoRoute
+  ConsultaEquipamentosRoute: typeof ConsultaEquipamentosRoute
   ConsultaEstoqueRoute: typeof ConsultaEstoqueRoute
   ConsultaFuncionarioRoute: typeof ConsultaFuncionarioRoute
   ConsultaInventarioRoute: typeof ConsultaInventarioRoute
@@ -483,6 +496,13 @@ declare module '@tanstack/react-router' {
       path: '/compartilhar-projeto'
       fullPath: '/compartilhar-projeto'
       preLoaderRoute: typeof CompartilharProjetoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/consulta-equipamentos': {
+      id: '/consulta-equipamentos'
+      path: '/consulta-equipamentos'
+      fullPath: '/consulta-equipamentos'
+      preLoaderRoute: typeof ConsultaEquipamentosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/consulta-estoque': {
@@ -792,6 +812,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   CompartilharProjetoRoute: CompartilharProjetoRoute,
+  ConsultaEquipamentosRoute: ConsultaEquipamentosRoute,
   ConsultaEstoqueRoute: ConsultaEstoqueRoute,
   ConsultaFuncionarioRoute: ConsultaFuncionarioRoute,
   ConsultaInventarioRoute: ConsultaInventarioRoute,

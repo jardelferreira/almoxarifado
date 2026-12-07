@@ -40,5 +40,6 @@ export * from "./previsto-real-equipamento";
 export * from "./vigia-equipamentos";
 export * from "./painel-funcionarios";
 export * from "./painel-estoque";
+export * from "./painel-equipamentos";
 export * from "./painel-inventario";
 export * from "./push-notifications";

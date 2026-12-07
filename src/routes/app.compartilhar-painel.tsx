@@ -13,6 +13,7 @@ import {
   Printer,
   QrCode,
   PackageSearch,
+  Boxes,
   Share2,
 } from "lucide-react";
 import QRCode from "qrcode";
@@ -25,8 +26,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
 import { publicarPainelFuncionariosNuvem } from "@/lib/painel-funcionarios-r2";
 import { publicarPainelEstoqueNuvem } from "@/lib/painel-estoque-r2";
+import { publicarPainelEquipamentosNuvem } from "@/lib/painel-equipamentos-r2";
 import { montarPublicacaoPainelFuncionarios } from "@/services/painel-funcionarios";
 import { montarPublicacaoPainelEstoque } from "@/services/painel-estoque";
+import { montarPublicacaoPainelEquipamentos } from "@/services/painel-equipamentos";
 
 export const Route = createFileRoute("/app/compartilhar-painel")({
   ssr: false,
@@ -42,6 +45,13 @@ type Compartilhamento = {
 };
 
 type CompartilhamentoEstoque = {
+  url: string;
+  qrDataUrl: string;
+  publicadoEm: string;
+  itens: number;
+};
+
+type CompartilhamentoEquipamentos = {
   url: string;
   qrDataUrl: string;
   publicadoEm: string;
@@ -65,6 +75,8 @@ export function CompartilharPainelPage() {
   const [compartilhamento, setCompartilhamento] = useState<Compartilhamento | null>(null);
   const [compartilhamentoEstoque, setCompartilhamentoEstoque] =
     useState<CompartilhamentoEstoque | null>(null);
+  const [compartilhamentoEquipamentos, setCompartilhamentoEquipamentos] =
+    useState<CompartilhamentoEquipamentos | null>(null);
   const [sessaoExpiraEm, setSessaoExpiraEm] = useState<number | null>(null);
 
   useEffect(() => {
@@ -93,6 +105,7 @@ export function CompartilharPainelPage() {
         const armazenado = JSON.parse(salvo) as {
           funcionario?: Omit<Compartilhamento, "qrDataUrl">;
           estoque?: Omit<CompartilhamentoEstoque, "qrDataUrl">;
+          equipamentos?: Omit<CompartilhamentoEquipamentos, "qrDataUrl">;
         };
         if (armazenado.funcionario?.url) {
           const qrDataUrl = await gerarQr(armazenado.funcionario.url);
@@ -101,6 +114,10 @@ export function CompartilharPainelPage() {
         if (armazenado.estoque?.url) {
           const qrDataUrl = await gerarQr(armazenado.estoque.url);
           setCompartilhamentoEstoque({ ...armazenado.estoque, qrDataUrl });
+        }
+        if (armazenado.equipamentos?.url) {
+          const qrDataUrl = await gerarQr(armazenado.equipamentos.url);
+          setCompartilhamentoEquipamentos({ ...armazenado.equipamentos, qrDataUrl });
         }
       } catch {
         localStorage.removeItem(chaveCompartilhamentos(projetoId));
@@ -149,6 +166,7 @@ export function CompartilharPainelPage() {
   const salvarCompartilhamentos = (dados: {
     funcionario?: Compartilhamento;
     estoque?: CompartilhamentoEstoque;
+    equipamentos?: CompartilhamentoEquipamentos;
   }) => {
     if (!projetoId) return;
     const atual = localStorage.getItem(chaveCompartilhamentos(projetoId));
@@ -162,6 +180,9 @@ export function CompartilharPainelPage() {
           : {}),
         ...(dados.estoque
           ? { estoque: (({ qrDataUrl: _qr, ...rest }) => rest)(dados.estoque) }
+          : {}),
+        ...(dados.equipamentos
+          ? { equipamentos: (({ qrDataUrl: _qr, ...rest }) => rest)(dados.equipamentos) }
           : {}),
       }),
     );
@@ -263,6 +284,27 @@ export function CompartilharPainelPage() {
     }
   };
 
+  const publicarEquipamentos = async () => {
+    const senhaAutorizada = obterSenhaAutorizada();
+    if (!projetoId || !senhaAutorizada) return;
+    try {
+      setPublicando(true);
+      const publicacao = await montarPublicacaoPainelEquipamentos(projetoId);
+      const resultado = await publicarPainelEquipamentosNuvem({ data: { projetoId, senha: senhaAutorizada, publicacao } });
+      guardarSessao(senhaAutorizada);
+      const url = `${window.location.origin}/consulta-equipamentos?projeto=${encodeURIComponent(projetoId)}&acesso=${resultado.token}`;
+      const qrDataUrl = await gerarQr(url);
+      const compartilhamentoAtual = { url, qrDataUrl, publicadoEm: resultado.publicadoEm, itens: resultado.itensPublicados };
+      setCompartilhamentoEquipamentos(compartilhamentoAtual);
+      salvarCompartilhamentos({ equipamentos: compartilhamentoAtual });
+      toast.success(`${resultado.itensPublicados} registro(s) de equipamento publicado(s).`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o painel de equipamentos.");
+    } finally {
+      setPublicando(false);
+    }
+  };
+
   const copiar = async () => {
     if (!compartilhamento) return;
     try {
@@ -334,6 +376,14 @@ export function CompartilharPainelPage() {
     );
     janela.document.close();
     janela.focus();
+  };
+
+  const imprimirQrEquipamentos = () => {
+    if (!compartilhamentoEquipamentos) return;
+    const janela = window.open("", "_blank", "width=900,height=900");
+    if (!janela) { toast.error("O navegador bloqueou a janela de impressão."); return; }
+    janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel de equipamentos</title><style>@page{size:A4 portrait;margin:14mm}body{margin:0;background:#f4f7f9;color:#17324d;font-family:Arial,sans-serif}.folha{min-height:265mm;border:1px solid #cbd7df;border-radius:18px;background:#fff;padding:22mm 18mm;position:relative;text-align:center}.folha:before{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:#10b981}.marca{text-transform:uppercase;letter-spacing:2px;font-size:12px;font-weight:bold;color:#1c5877}h1{font-size:30px;margin:12px 0 8px}p{font-size:16px;line-height:1.55;color:#526777}.qr{display:block;width:132mm;height:132mm;margin:24mm auto 15mm;border:12px solid #fff;box-shadow:0 5px 20px #17324d22}.rodape{position:absolute;bottom:14mm;left:18mm;right:18mm;border-top:1px solid #dbe5ea;padding-top:8px;color:#708492;font-size:11px}</style></head><body><main class="folha"><div class="marca">Almoxarifado · Consulta digital</div><h1>Painel de equipamentos</h1><p>Consulte saldos, origem, responsáveis e situação dos equipamentos publicados pelo almoxarifado.</p><img class="qr" src="${compartilhamentoEquipamentos.qrDataUrl}" alt="QR Code do painel de equipamentos"><p>${escapar(compartilhamentoEquipamentos.url)}</p><div class="rodape">Informações somente para consulta · Atualização controlada pelo almoxarifado</div></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
+    janela.document.close(); janela.focus();
   };
 
   if (!projetoId)
@@ -426,7 +476,7 @@ export function CompartilharPainelPage() {
                 </label>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <Button
                   onClick={() => void publicar()}
                   disabled={publicando}
@@ -451,6 +501,20 @@ export function CompartilharPainelPage() {
                     <span className="block font-semibold">Sincronizar estoque</span>
                     <span className="block text-xs font-normal text-muted-foreground">
                       Saldo, unidade, equipe e situação
+                    </span>
+                  </span>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void publicarEquipamentos()}
+                  disabled={publicando}
+                  className="h-auto min-h-14 justify-start whitespace-normal py-3 text-left"
+                >
+                  <Boxes className="mr-2 size-5 shrink-0" />
+                  <span>
+                    <span className="block font-semibold">Sincronizar equipamentos</span>
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Origem, responsáveis e situação
                     </span>
                   </span>
                 </Button>
@@ -615,6 +679,48 @@ export function CompartilharPainelPage() {
               ) : (
                 <div className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">
                   O estoque ainda não foi sincronizado. Acesse “Sincronizar dados” para publicá-lo.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-l-4 border-l-emerald-500 shadow-sm">
+            <CardHeader className="border-b bg-emerald-500/[0.04] pb-4">
+              <div className="flex items-start gap-3">
+                <div className="rounded-xl bg-emerald-500/10 p-2.5 text-emerald-700">
+                  <Boxes className="size-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold lg:text-lg">Painel de equipamentos</h2>
+                  <p className="mt-1 text-sm text-muted-foreground lg:text-base">
+                    Visão pública somente leitura, com filtros, responsáveis e origem física.
+                  </p>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-4">
+              {compartilhamentoEquipamentos ? (
+                <div className="grid gap-4 lg:grid-cols-[180px_minmax(0,1fr)] lg:items-center">
+                  <img src={compartilhamentoEquipamentos.qrDataUrl} alt="QR Code do painel de equipamentos" className="mx-auto aspect-square w-44 rounded-xl border bg-white p-2" />
+                  <div className="min-w-0 space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      {compartilhamentoEquipamentos.itens} registro(s) publicado(s) em {new Date(compartilhamentoEquipamentos.publicadoEm).toLocaleString("pt-BR")}.
+                    </p>
+                    <div className="flex items-center gap-2 rounded-lg border bg-background p-2">
+                      <Link2 className="size-4 shrink-0 text-primary" />
+                      <span className="min-w-0 flex-1 truncate text-sm">{compartilhamentoEquipamentos.url}</span>
+                      <Button size="icon" variant="ghost" onClick={() => void copiarUrl(compartilhamentoEquipamentos.url, "Link dos equipamentos copiado.")} aria-label="Copiar link dos equipamentos"><Copy className="size-4" /></Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => { const link = document.createElement("a"); link.href = compartilhamentoEquipamentos.qrDataUrl; link.download = `qrcode-painel-equipamentos-${projetoId}.png`; link.click(); }}><Download className="mr-1.5 size-4" /> Baixar QR</Button>
+                      <Button size="sm" variant="outline" onClick={() => compartilharLink(compartilhamentoEquipamentos.url, "de equipamentos")}><MessageCircle className="mr-1.5 size-4" /> WhatsApp</Button>
+                      <Button size="sm" variant="outline" onClick={imprimirQrEquipamentos}><Printer className="mr-1.5 size-4" /> Imprimir QR</Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">
+                  O painel de equipamentos ainda não foi sincronizado. Acesse “Sincronizar dados” para publicá-lo.
                 </div>
               )}
             </CardContent>
