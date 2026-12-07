@@ -61,7 +61,9 @@ export const TABELAS_IMPORTACAO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "substituicoes_equipamentos",
   "biometrias_faciais",
+  "clientes_face_api",
 ] as const;
 
 const ABA_PARA_TABELA: Record<string, string> = {
@@ -95,7 +97,9 @@ const ABA_PARA_TABELA: Record<string, string> = {
   CONSUMOS_EQUIPAMENTOS: "consumos_equipamentos",
   REGRAS_CONSUMO_EQUIPAMENTOS: "regras_consumo_equipamentos",
   PERFIS_PARAMETROS_CUSTOS: "perfis_parametros_custos",
+  SUBSTITUICOES_EQUIPAMENTOS: "substituicoes_equipamentos",
   BIOMETRIAS_FACIAIS: "biometrias_faciais",
+  CLIENTES_FACE_API: "clientes_face_api",
 
   // Nomes produzidos pela versão anterior do exportador.
   PROJETO: "projetos",
@@ -197,7 +201,16 @@ const D = (valor: unknown): string => {
   return "";
 };
 
-const CAMPOS_JSON = new Set(["modulos", "documentos", "estoque", "inventario", "equipamentos"]);
+const CAMPOS_JSON = new Set([
+  "modulos",
+  "documentos",
+  "estoque",
+  "inventario",
+  "equipamentos",
+  "scopes",
+  "regras_origem_ids",
+  "regras_substituto_ids",
+]);
 
 const CAMPOS_BOOLEANOS = new Set([
   "ativo",
@@ -308,6 +321,18 @@ const ROTULOS_IMPORTACAO: Record<string, string> = {
   "ID perfil": "perfil_id",
   Versão: "versao",
   Ativo: "ativo",
+  "ID estoque origem": "estoque_origem_id",
+  "ID equipamento origem": "equipamento_origem_id",
+  "ID estoque substituto": "estoque_substituto_id",
+  "ID equipamento substituto": "equipamento_substituto_id",
+  "ID movimentação devolução": "movimentacao_devolucao_id",
+  "ID movimentação entrada": "movimentacao_entrada_id",
+  "IDs regras de origem": "regras_origem_ids",
+  "IDs regras do substituto": "regras_substituto_ids",
+  "Nome de exibição": "display_name",
+  "Client ID": "client_id",
+  "Chave da API": "api_key",
+  Escopos: "scopes",
 };
 
 function snakeCaseCabecalho(campo: string): string {
@@ -617,7 +642,9 @@ const TABELAS_PROJETO_DIRETO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "substituicoes_equipamentos",
   "biometrias_faciais",
+  "clientes_face_api",
 ] as const;
 
 function validarEscopoProjeto(
@@ -827,6 +854,7 @@ function validarReferencias(problemas: string[], tabelas: Record<string, Linha[]
   const movimentacoesMateriais = ids("movimentacoes");
   const unidades = ids("unidades");
   const categoriasEquipamentos = ids("categorias_equipamentos");
+  const regrasConsumo = ids("regras_consumo_equipamentos");
 
   for (const [index, linha] of (tabelas["movimentacoes"] ?? []).entries()) {
     if (!produtos.has(S(linha["produto_id"]))) {
@@ -1051,6 +1079,32 @@ function validarReferencias(problemas: string[], tabelas: Record<string, Linha[]
     }
   }
 
+  for (const [index, linha] of (tabelas["substituicoes_equipamentos"] ?? []).entries()) {
+    const referencias: Array<[string, Set<string>]> = [
+      ["estoque_origem_id", estoquesEquipamentos],
+      ["estoque_substituto_id", estoquesEquipamentos],
+      ["equipamento_origem_id", equipamentos],
+      ["equipamento_substituto_id", equipamentos],
+      ["movimentacao_devolucao_id", movimentacoesEquipamentos],
+      ["movimentacao_entrada_id", movimentacoesEquipamentos],
+    ];
+
+    for (const [campo, conjunto] of referencias) {
+      if (!conjunto.has(S(linha[campo]))) {
+        problemas.push(`substituicoes_equipamentos[${index}]: ${campo} inexistente`);
+      }
+    }
+
+    for (const campo of ["regras_origem_ids", "regras_substituto_ids"]) {
+      const valores = Array.isArray(linha[campo]) ? linha[campo] : [];
+      for (const valor of valores) {
+        if (!regrasConsumo.has(S(valor))) {
+          problemas.push(`substituicoes_equipamentos[${index}]: ${campo} contém regra inexistente`);
+        }
+      }
+    }
+  }
+
   for (const [index, linha] of (tabelas["documento_itens"] ?? []).entries()) {
     if (!documentos.has(S(linha["documento_id"]))) {
       problemas.push(`documento_itens[${index}]: documento_id inexistente`);
@@ -1205,6 +1259,10 @@ export async function compatibilizarDataset(dataset: DatasetImportado): Promise<
 
   // Todos os registros avançados também têm identidade própria.
   for (const tabela of ["manutencao_documentos", "apropriacoes_financeiras_equipamentos"]) {
+    mapearIds(tabela, tabelas[tabela] ?? []);
+  }
+
+  for (const tabela of ["substituicoes_equipamentos", "clientes_face_api"]) {
     mapearIds(tabela, tabelas[tabela] ?? []);
   }
 
@@ -1396,6 +1454,30 @@ export async function compatibilizarDataset(dataset: DatasetImportado): Promise<
     equipamento_id: novoId("equipamentos", linha["equipamento_id"]),
     empresa_id: novoId("empresas", linha["empresa_id"]),
     equipe_id: S(linha["equipe_id"]) ? novoId("equipes", linha["equipe_id"]) : null,
+  }));
+
+  tabelas["substituicoes_equipamentos"] = (tabelas["substituicoes_equipamentos"] ?? []).map((linha) => ({
+    ...linha,
+    id: novoId("substituicoes_equipamentos", linha["id"]),
+    projeto_id: novoProjetoId,
+    estoque_origem_id: novoId("estoque_equipamentos", linha["estoque_origem_id"]),
+    equipamento_origem_id: novoId("equipamentos", linha["equipamento_origem_id"]),
+    estoque_substituto_id: novoId("estoque_equipamentos", linha["estoque_substituto_id"]),
+    equipamento_substituto_id: novoId("equipamentos", linha["equipamento_substituto_id"]),
+    movimentacao_devolucao_id: novoId("movimentacoes_equipamentos", linha["movimentacao_devolucao_id"]),
+    movimentacao_entrada_id: novoId("movimentacoes_equipamentos", linha["movimentacao_entrada_id"]),
+    regras_origem_ids: Array.isArray(linha["regras_origem_ids"])
+      ? linha["regras_origem_ids"].map((id) => novoId("regras_consumo_equipamentos", id))
+      : [],
+    regras_substituto_ids: Array.isArray(linha["regras_substituto_ids"])
+      ? linha["regras_substituto_ids"].map((id) => novoId("regras_consumo_equipamentos", id))
+      : [],
+  }));
+
+  tabelas["clientes_face_api"] = (tabelas["clientes_face_api"] ?? []).map((linha) => ({
+    ...linha,
+    id: novoId("clientes_face_api", linha["id"]),
+    projeto_id: novoProjetoId,
   }));
 
   tabelas["apropriacoes"] = (tabelas["apropriacoes"] ?? []).map((linha) => ({
@@ -1879,7 +1961,11 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
 
   const perfisCustos = comProjeto(dataset.tabelas["perfis_parametros_custos"] ?? [], destinoId);
 
+  const substituicoes = comProjeto(dataset.tabelas["substituicoes_equipamentos"] ?? [], destinoId);
+
   const biometriasFaciais = comProjeto(dataset.tabelas["biometrias_faciais"] ?? [], destinoId);
+
+  const clientesFaceApi = comProjeto(dataset.tabelas["clientes_face_api"] ?? [], destinoId);
 
   const movimentacoes = comProjeto(
     dataset.movimentacoes.map((item) => ({ ...item })),
@@ -1923,7 +2009,9 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     consumosEquipamentosAntigos,
     regrasConsumoAntigas,
     perfisCustosAntigos,
+    substituicoesAntigas,
     biometriasFaciaisAntigas,
+    clientesFaceApiAntigos,
     movimentacoesAntigas,
   ] = await Promise.all([
     db.empresas.where("projeto_id").equals(destinoId).toArray(),
@@ -1947,7 +2035,9 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     db.consumos_equipamentos.where("projeto_id").equals(destinoId).toArray(),
     db.regras_consumo_equipamentos.where("projeto_id").equals(destinoId).toArray(),
     db.perfis_parametros_custos.where("projeto_id").equals(destinoId).toArray(),
+    db.substituicoes_equipamentos.where("projeto_id").equals(destinoId).toArray(),
     db.biometrias_faciais.where("projeto_id").equals(destinoId).toArray(),
+    db.clientes_face_api.where("projeto_id").equals(destinoId).toArray(),
     db.movimentacoes.where("projeto_id").equals(destinoId).toArray(),
   ]);
 
@@ -2000,7 +2090,9 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     db.consumos_equipamentos,
     db.regras_consumo_equipamentos,
     db.perfis_parametros_custos,
+    db.substituicoes_equipamentos,
     db.biometrias_faciais,
+    db.clientes_face_api,
   ];
 
   await db.transaction("rw", tabelasTransacao, async () => {
@@ -2069,7 +2161,9 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     await apagarPorId("consumos_equipamentos", consumosEquipamentosAntigos);
     await apagarPorId("regras_consumo_equipamentos", regrasConsumoAntigas);
     await apagarPorId("perfis_parametros_custos", perfisCustosAntigos);
+    await apagarPorId("substituicoes_equipamentos", substituicoesAntigas);
     await apagarPorId("biometrias_faciais", biometriasFaciaisAntigas);
+    await apagarPorId("clientes_face_api", clientesFaceApiAntigos);
     await apagarPorId("movimentacoes", movimentacoesAntigas);
 
     /*
@@ -2195,8 +2289,16 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       await bulkPutTabela("perfis_parametros_custos", perfisCustos);
     }
 
+    if (substituicoes.length > 0) {
+      await bulkPutTabela("substituicoes_equipamentos", substituicoes);
+    }
+
     if (biometriasFaciais.length > 0) {
       await bulkPutTabela("biometrias_faciais", biometriasFaciais);
+    }
+
+    if (clientesFaceApi.length > 0) {
+      await bulkPutTabela("clientes_face_api", clientesFaceApi);
     }
 
     // Verificação pós-gravação ainda dentro da transação. Qualquer divergência
@@ -2229,7 +2331,9 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       ["consumos_equipamentos", consumosEquipamentos.length],
       ["regras_consumo_equipamentos", regrasConsumo.length],
       ["perfis_parametros_custos", perfisCustos.length],
+      ["substituicoes_equipamentos", substituicoes.length],
       ["biometrias_faciais", biometriasFaciais.length],
+      ["clientes_face_api", clientesFaceApi.length],
     ];
 
     for (const [tabela, esperado] of verificacoesDiretas) {

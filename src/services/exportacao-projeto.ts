@@ -79,7 +79,9 @@ const TABELAS_EXPORTACAO = [
   "consumos_equipamentos",
   "regras_consumo_equipamentos",
   "perfis_parametros_custos",
+  "substituicoes_equipamentos",
   "biometrias_faciais",
+  "clientes_face_api",
 ] as const;
 
 const ABA_EXPORTACAO: Record<string, string> = {
@@ -112,7 +114,9 @@ const ABA_EXPORTACAO: Record<string, string> = {
   consumos_equipamentos: "CONSUMOS_EQUIPAMENTOS",
   regras_consumo_equipamentos: "REGRAS_CONSUMO_EQUIPAMENTOS",
   perfis_parametros_custos: "PERFIS_PARAMETROS_CUSTOS",
+  substituicoes_equipamentos: "SUBSTITUICOES_EQUIPAMENTOS",
   biometrias_faciais: "BIOMETRIAS_FACIAIS",
+  clientes_face_api: "CLIENTES_FACE_API",
 };
 
 const ROTULOS: Record<string, string> = {
@@ -192,6 +196,18 @@ const ROTULOS: Record<string, string> = {
   custo_total: "Custo total",
   perfil_id: "ID perfil",
   versao: "Versão",
+  estoque_origem_id: "ID estoque origem",
+  equipamento_origem_id: "ID equipamento origem",
+  estoque_substituto_id: "ID estoque substituto",
+  equipamento_substituto_id: "ID equipamento substituto",
+  movimentacao_devolucao_id: "ID movimentação devolução",
+  movimentacao_entrada_id: "ID movimentação entrada",
+  regras_origem_ids: "IDs regras de origem",
+  regras_substituto_ids: "IDs regras do substituto",
+  display_name: "Nome de exibição",
+  client_id: "Client ID",
+  api_key: "Chave da API",
+  scopes: "Escopos",
 };
 
 const CAMPOS_NUMERICOS = new Set([

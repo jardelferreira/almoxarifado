@@ -88,13 +88,13 @@ const MODULOS: Modulo[] = [
   { tabela: "estoque_equipamentos", label: "Estoque de equipamentos", descricao: "Unidades físicas e lotes controlados.", grupo: "Equipamentos" },
   { tabela: "apropriacoes", label: "Apropriações", descricao: "Equipamentos atribuídos a funcionários.", grupo: "Equipamentos" },
   { tabela: "movimentacoes_equipamentos", label: "Movimentações de equipamentos", descricao: "Histórico físico e operacional dos equipamentos.", grupo: "Equipamentos" },
-  { tabela: "substituicoes_equipamentos", label: "Substituições de equipamentos", descricao: "Relação auditável entre o equipamento devolvido e seu substituto.", grupo: "Equipamentos" },
   { tabela: "regras_consumo_equipamentos", label: "Regras de consumo", descricao: "Parâmetros de consumo por equipamento e produto.", grupo: "Equipamentos" },
   { tabela: "consumos_equipamentos", label: "Consumos de equipamentos", descricao: "Apropriações analíticas das saídas de materiais.", grupo: "Equipamentos" },
   { tabela: "manutencoes_equipamentos", label: "Manutenções", descricao: "Ocorrências técnicas e ciclo de manutenção.", grupo: "Equipamentos" },
   { tabela: "manutencao_documentos", label: "Documentos de manutenção", descricao: "Vínculos entre manutenção e documentação.", grupo: "Equipamentos" },
   { tabela: "apropriacoes_financeiras_equipamentos", label: "Apropriações financeiras", descricao: "Rateios de documentos para equipamentos.", grupo: "Equipamentos" },
   { tabela: "perfis_parametros_custos", label: "Perfis de parâmetros", descricao: "Versões reutilizáveis para simulação de custos.", grupo: "Equipamentos" },
+  { tabela: "substituicoes_equipamentos", label: "Substituições de equipamentos", descricao: "Relação auditável entre o equipamento devolvido e seu substituto.", grupo: "Equipamentos" },
   { tabela: "documentos", label: "Documentos", descricao: "Notas fiscais, romaneios, pedidos e documentos internos.", grupo: "Documentos" },
   { tabela: "documento_itens", label: "Itens de documentos", descricao: "Itens, quantidades e valores documentais.", grupo: "Documentos" },
   { tabela: "documento_referencias", label: "Referências de documentos", descricao: "Relações entre documentos.", grupo: "Documentos" },
@@ -102,6 +102,8 @@ const MODULOS: Modulo[] = [
   { tabela: "inventario_itens", label: "Itens de inventário", descricao: "Posições, contagens e divergências.", grupo: "Inventário" },
   { tabela: "inteligencia_acoes", label: "Ações de inteligência", descricao: "Acompanhamento, execução e resultado das recomendações.", grupo: "Inteligência" },
   { tabela: "configuracoes", label: "Configurações", descricao: "Regras, módulos habilitados e políticas do projeto.", grupo: "Sistema" },
+  { tabela: "biometrias_faciais", label: "Biometrias faciais", descricao: "Vínculos locais dos cadastros faciais dos funcionários.", grupo: "Sistema" },
+  { tabela: "clientes_face_api", label: "Clientes da API facial", descricao: "Clientes, escopos e credenciais da API facial vinculados ao projeto.", grupo: "Sistema" },
 ];
 
 const GRUPOS = ["Base", "Materiais", "Equipamentos", "Documentos", "Inventário", "Inteligência", "Sistema"] as const;
@@ -179,10 +181,26 @@ function DadosPage() {
         .filter((item) => item.projeto_id === projetoId)
         .map((item) => String(item.id)),
     );
+    const produtosProjeto = (mapa.get("produtos") ?? []).filter((item) => item.projeto_id === projetoId);
+    const categoriasUsadas = new Set(
+      produtosProjeto.map((item) => String(item.categoria_id ?? "")).filter(Boolean),
+    );
+    const unidadesUsadas = new Set(
+      [
+        ...produtosProjeto.map((item) => String(item.unidade_id ?? "")),
+        ...(mapa.get("regras_consumo_equipamentos") ?? [])
+          .filter((item) => item.projeto_id === projetoId)
+          .flatMap((item) => [String(item.unidade_base_id ?? ""), String(item.unidade_consumo_id ?? "")]),
+        ...(mapa.get("consumos_equipamentos") ?? [])
+          .filter((item) => item.projeto_id === projetoId)
+          .map((item) => String(item.unidade_id ?? "")),
+      ].filter(Boolean),
+    );
 
     const contar = (tabela: string) => {
       const registros = mapa.get(tabela) ?? [];
-      if (["categorias", "unidades"].includes(tabela)) return registros.length;
+      if (tabela === "categorias") return registros.filter((item) => categoriasUsadas.has(String(item.id))).length;
+      if (tabela === "unidades") return registros.filter((item) => unidadesUsadas.has(String(item.id))).length;
       if (tabela === "equipe_membros") return registros.filter((item) => equipeIds.has(String(item.equipe_id))).length;
       if (tabela === "apropriacoes") return registros.filter((item) => estoqueEquipamentoIds.has(String(item.estoque_equipamento_id))).length;
       if (tabela === "documento_itens") return registros.filter((item) => documentoIds.has(String(item.documento_id))).length;
@@ -933,6 +951,9 @@ function DadosPage() {
                     ["Consumos", preview.contagens["consumos_equipamentos"]],
                     ["Regras de consumo", preview.contagens["regras_consumo_equipamentos"]],
                     ["Perfis de custos", preview.contagens["perfis_parametros_custos"]],
+                    ["Substituições", preview.contagens["substituicoes_equipamentos"]],
+                    ["Biometrias faciais", preview.contagens["biometrias_faciais"]],
+                    ["Clientes API facial", preview.contagens["clientes_face_api"]],
                     ["Inteligência", preview.contagens["inteligencia_acoes"]],
                   ].map(([label, quantidade]) => (
                     <div

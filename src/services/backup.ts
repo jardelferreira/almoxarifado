@@ -37,6 +37,7 @@ export const BACKUP_TABELAS = [
   "perfis_parametros_custos",
   "substituicoes_equipamentos",
   "biometrias_faciais",
+  "clientes_face_api",
 ] as const;
 
 export type BackupTabela = (typeof BACKUP_TABELAS)[number];
@@ -115,6 +116,7 @@ const TABELAS_PROJETO_DIRETO: readonly BackupTabela[] = [
   "perfis_parametros_custos",
   "substituicoes_equipamentos",
   "biometrias_faciais",
+  "clientes_face_api",
 ];
 
 export interface BackupProjetoIdentidade {
