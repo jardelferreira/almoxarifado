@@ -26,7 +26,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1522,7 +1521,8 @@ function MovimentacoesEquipamentosPage() {
     funcionarioPorId,
   ]);
 
-  const exportarMovimentacoes = () => {
+  const exportarMovimentacoes = async () => {
+    const XLSX = await import("xlsx");
     if (linhasExportacao.length === 0) {
       toast.info("Não há movimentações para exportar com os filtros atuais.");
       return;

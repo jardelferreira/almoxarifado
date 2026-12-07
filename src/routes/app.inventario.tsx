@@ -122,7 +122,7 @@ function statusBadge(status: Inventario["status"]) {
   return <Badge variant="outline" className="border-red-200 bg-red-50 text-red-700"><XCircle className="mr-1 size-3.5" />Cancelado</Badge>;
 }
 
-export function InventarioPage() {
+function InventarioPage() {
   const [projetoId] = useProjetoAtivoId();
   const db = getDB();
   const dados = useLiveQuery(async () => {

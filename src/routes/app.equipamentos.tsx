@@ -31,7 +31,6 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1644,7 +1643,8 @@ function EquipamentosPage() {
     setFiltroSituacoes([]);
   };
 
-  const exportarCatalogoExcel = () => {
+  const exportarCatalogoExcel = async () => {
+    const XLSX = await import("xlsx");
     const linhas = filtrados.map((equipamento) => {
       const registros = estoquesFiltradosPorEquipamento.get(equipamento.id) ?? [];
       const resumo = resumoFiltradoPorEquipamento.get(equipamento.id) ?? { saldo: 0, almoxarifado: 0, apropriado: 0, manutencao: 0 };

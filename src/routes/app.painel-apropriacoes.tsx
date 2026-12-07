@@ -114,7 +114,7 @@ type ConsultaPosse = {
   }>;
 };
 
-export function PainelApropriacoesPage() {
+function PainelApropriacoesPage() {
   const [projetoId] = useProjetoAtivoId();
   const [funcionarioId, setFuncionarioId] = useState<string | null>(null);
   const [dialogAcao, setDialogAcao] = useState(false);

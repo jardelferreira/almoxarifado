@@ -227,21 +227,21 @@ function mensagemCrudClient(status: number): string {
 function clienteDaApi(valor: unknown): FaceApiClient | null {
   if (!valor || typeof valor !== "object") return null;
   const item = valor as Record<string, unknown>;
-  const clientId = String(item.client_id ?? item.clientId ?? item.id ?? "").trim();
+  const clientId = String(item["client_id"] ?? item["clientId"] ?? item["id"] ?? "").trim();
   if (!clientId) return null;
   return {
     clientId,
-    displayName: String(item.display_name ?? item.displayName ?? "Cliente sem nome"),
-    scopes: Array.isArray(item.scopes) ? item.scopes.map(String) : [],
-    revoked: item.revoked === true || item.active === false || Boolean(item.revoked_at),
-    createdAt: typeof item.created_at === "string" ? item.created_at : undefined,
+    displayName: String(item["display_name"] ?? item["displayName"] ?? "Cliente sem nome"),
+    scopes: Array.isArray(item["scopes"]) ? item["scopes"].map(String) : [],
+    revoked: item["revoked"] === true || item["active"] === false || Boolean(item["revoked_at"]),
+    createdAt: typeof item["created_at"] === "string" ? item["created_at"] : undefined,
   };
 }
 
 export async function listarClientesFaceApi(projetoId: string): Promise<FaceApiClient[]> {
   const { response, body } = await requestAdminJson(projetoId, "/v1/experimental/clients");
   if (!response.ok) throw new Error(mensagemCrudClient(response.status));
-  const itens = Array.isArray(body.clients) ? body.clients : Array.isArray(body) ? body : [];
+  const itens = Array.isArray(body["clients"]) ? body["clients"] : Array.isArray(body) ? body : [];
   return itens.map(clienteDaApi).filter((item): item is FaceApiClient => Boolean(item));
 }
 
@@ -260,7 +260,7 @@ export async function criarClienteFaceApi(
   });
   if (!response.ok) throw new Error(mensagemCrudClient(response.status));
   const cliente = clienteDaApi(body);
-  const apiKey = String(body.api_key ?? body.apiKey ?? "").trim();
+  const apiKey = String(body["api_key"] ?? body["apiKey"] ?? "").trim();
   if (!cliente || !apiKey) throw new Error("A API criou o cliente, mas não retornou a chave de cliente.");
   return { ...cliente, apiKey };
 }
@@ -284,7 +284,7 @@ export async function rotacionarClienteFaceApi(projetoId: string, clientId: stri
     body: JSON.stringify({}),
   });
   if (!response.ok) throw new Error(mensagemCrudClient(response.status));
-  const apiKey = String(body.api_key ?? body.apiKey ?? "").trim();
+  const apiKey = String(body["api_key"] ?? body["apiKey"] ?? "").trim();
   if (!apiKey) throw new Error("A API não retornou a nova chave de cliente.");
   return apiKey;
 }
@@ -352,7 +352,7 @@ export async function autorizarSubjectFaceApi(projetoId: string, subjectId: stri
       `/v1/experimental/clients/${encodeURIComponent(configuracao.clientId)}/subjects`,
     );
     if (response.ok) {
-      const itens = Array.isArray(body) ? body : Array.isArray(body.subject_ids) ? body.subject_ids : [];
+      const itens = Array.isArray(body) ? body : Array.isArray(body["subject_ids"]) ? body["subject_ids"] : [];
       autorizados = normalizarSubjects(itens);
     }
   } catch {
@@ -535,7 +535,7 @@ export async function verificarCapturaFacial(projetoId: string, file: File): Pro
     body: data,
   });
   if (!response.ok) throw new Error(mensagemHttp(response.status));
-  if (body.image_usable !== true || body.face_count !== 1) {
+  if (body["image_usable"] !== true || body["face_count"] !== 1) {
     throw new Error("A captura precisa conter exatamente um rosto utilizável.");
   }
   return body;
@@ -576,7 +576,7 @@ export async function cadastrarBiometriaFacial(
   return {
     subjectId,
     enrolledImages:
-      typeof body.enrolled_images === "number" ? body.enrolled_images : preparadas.length,
+      typeof body["enrolled_images"] === "number" ? body["enrolled_images"] : preparadas.length,
     apiUrl: configuracao.apiUrl,
   };
 }
@@ -601,12 +601,12 @@ export async function verificarFuncionarioPorFace(
     subjectId,
     apiUrl: configuracao.apiUrl,
     httpStatus: response.status,
-    captureValid: captura.image_usable === true && captura.face_count === 1,
+    captureValid: captura["image_usable"] === true && captura["face_count"] === 1,
     verificationReceived:
-      typeof body.centroid_cosine_similarity === "number" ||
-      typeof body.mean_reference_similarity === "number",
-    meanReferenceSimilarity: numeroOuNulo(body.mean_reference_similarity),
-    medianReferenceSimilarity: numeroOuNulo(body.median_reference_similarity),
-    centroidCosineSimilarity: numeroOuNulo(body.centroid_cosine_similarity),
+      typeof body["centroid_cosine_similarity"] === "number" ||
+      typeof body["mean_reference_similarity"] === "number",
+    meanReferenceSimilarity: numeroOuNulo(body["mean_reference_similarity"]),
+    medianReferenceSimilarity: numeroOuNulo(body["median_reference_similarity"]),
+    centroidCosineSimilarity: numeroOuNulo(body["centroid_cosine_similarity"]),
   };
 }

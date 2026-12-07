@@ -87,10 +87,10 @@ export const publicarPainelInventarioNuvem = createServerFn({ method: "POST" })
     for (const registro of data.publicacao.registros) {
       const nome = caminhoIndice(data.projetoId, registro.cpf_hash);
       const atual = await env.ALMOXARIFADO_BUCKET.get(nome);
-      const indiceAtual = atual
+      const indiceAtual: IndicePainelInventario = atual
         ? ((await atual.json()) as IndicePainelInventario)
         : {
-            formato: INDICE,
+            formato: INDICE as typeof INDICE,
             versao: 1,
             projeto_id: data.projetoId,
             cpf_hash: registro.cpf_hash,

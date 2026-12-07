@@ -100,7 +100,7 @@ export const configuracoesRepo = {
 
   async salvar(
     projetoId: string,
-    dados: Omit<Configuracao, "id" | "projeto_id" | "criado_em" | "atualizado_em">,
+    dados: Partial<Omit<Configuracao, "id" | "projeto_id" | "criado_em" | "atualizado_em">>,
   ): Promise<Configuracao> {
     const atual = await this.obter(projetoId);
     const nova: Configuracao = {

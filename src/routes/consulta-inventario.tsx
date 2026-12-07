@@ -29,7 +29,7 @@ import type { AtualizacaoPainelInventario, PainelInventarioDados } from "@/types
 export const Route = createFileRoute("/consulta-inventario")({
   ssr: false,
   validateSearch: (search: Record<string, unknown>) => ({
-    projeto: typeof search.projeto === "string" ? search.projeto : "",
+    projeto: typeof search["projeto"] === "string" ? search["projeto"] : "",
   }),
   head: () => ({ meta: [{ title: "Painel de inventário — Almoxarifado" }] }),
   component: ConsultaInventarioPage,

@@ -57,7 +57,7 @@ export function agendarPrecarregamentoOffline(router: AnyRouter): () => void {
 
   return () => {
     cancelado = true;
-    if (janela.cancelIdleCallback && janela.requestIdleCallback) janela.cancelIdleCallback(idleId);
+    if (janela.cancelIdleCallback) janela.cancelIdleCallback(idleId);
     else window.clearTimeout(idleId);
   };
 }

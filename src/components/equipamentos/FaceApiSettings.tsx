@@ -131,7 +131,7 @@ export function FaceApiSettings({
       await salvarConfiguracaoFaceApi(projetoId, configuracaoAtual());
       const resposta = await testarConexaoFaceApi(projetoId);
       setStatus(
-        `API disponível${typeof resposta.service === "string" ? `: ${resposta.service}` : "."}`,
+        `API disponível${typeof resposta["service"] === "string" ? `: ${resposta["service"]}` : "."}`,
       );
       toast.success("Conexão com a API facial estabelecida.");
     } catch (error) {

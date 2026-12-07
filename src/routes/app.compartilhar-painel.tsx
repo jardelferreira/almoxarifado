@@ -68,7 +68,7 @@ function chaveCompartilhamentos(projetoId: string): string {
   return `almox.painel.compartilhamentos.${projetoId}`;
 }
 
-export function CompartilharPainelPage() {
+function CompartilharPainelPage() {
   const [projetoId] = useProjetoAtivoId();
   const [senha, setSenha] = useState("");
   const [publicando, setPublicando] = useState(false);

@@ -82,14 +82,14 @@ function validarEnvelope(envelope: string, projetoId: string, inventarioId: stri
     throw new Error("O estado criptografado não é um JSON válido.");
   }
   if (
-    registro.formato !== FORMATO ||
-    registro.versao !== VERSAO ||
-    registro.projeto_id !== projetoId ||
-    registro.inventario_id !== inventarioId ||
-    typeof registro.dados !== "string" ||
-    typeof registro.iv !== "string" ||
-    typeof registro.salt !== "string" ||
-    typeof registro.conteudo_sha256 !== "string"
+    registro["formato"] !== FORMATO ||
+    registro["versao"] !== VERSAO ||
+    registro["projeto_id"] !== projetoId ||
+    registro["inventario_id"] !== inventarioId ||
+    typeof registro["dados"] !== "string" ||
+    typeof registro["iv"] !== "string" ||
+    typeof registro["salt"] !== "string" ||
+    typeof registro["conteudo_sha256"] !== "string"
   )
     throw new Error("O envelope do inventário é inválido.");
 }

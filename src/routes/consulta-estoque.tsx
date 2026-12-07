@@ -23,8 +23,8 @@ import { num } from "@/utils/format";
 export const Route = createFileRoute("/consulta-estoque")({
   ssr: false,
   validateSearch: (search: Record<string, unknown>) => ({
-    projeto: typeof search.projeto === "string" ? search.projeto : "",
-    acesso: typeof search.acesso === "string" ? search.acesso : "",
+    projeto: typeof search["projeto"] === "string" ? search["projeto"] : "",
+    acesso: typeof search["acesso"] === "string" ? search["acesso"] : "",
   }),
   head: () => ({ meta: [{ title: "Consulta de estoque — Almoxarifado" }] }),
   component: ConsultaEstoquePage,
@@ -99,7 +99,7 @@ function ConsultaEstoquePage() {
       { wch: 18 },
       { wch: 18 },
     ];
-    planilha["!autofilter"] = { ref: planilha["!ref"] };
+    planilha["!autofilter"] = { ref: planilha["!ref"] ?? "A1" };
     const intervalo = XLSXStyle.utils.decode_range(planilha["!ref"] ?? "A1:H1");
     for (let coluna = intervalo.s.c; coluna <= intervalo.e.c; coluna += 1) {
       const celula = planilha[XLSXStyle.utils.encode_cell({ r: 0, c: coluna })];
@@ -347,7 +347,7 @@ function ConsultaEstoquePage() {
         });
       desenharRodape();
       const bytes = await pdf.save();
-      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer], { type: "application/pdf" }));
       const link = document.createElement("a");
       link.href = url;
       link.download = `consulta-estoque-${new Date().toISOString().slice(0, 10)}.pdf`;

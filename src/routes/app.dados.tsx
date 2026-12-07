@@ -384,6 +384,7 @@ function DadosPage() {
       chaveGerada = resultado.chaveRecuperacao;
       setSenhaNuvem(novaSenha);
       setChaveRecuperacao(chaveGerada);
+      if (!resultado.estado) throw new Error("A API não retornou o estado remoto do projeto.");
       setEstadoNuvem(resultado.estado);
       const snapshot = await criptografarSnapshotProjeto(projetoId, backup, novaSenha);
       const resposta = await enviarProjetoNuvem({

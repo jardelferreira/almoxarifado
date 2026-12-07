@@ -26,8 +26,8 @@ import { num } from "@/utils/format";
 export const Route = createFileRoute("/consulta-equipamentos")({
   ssr: false,
   validateSearch: (search: Record<string, unknown>) => ({
-    projeto: typeof search.projeto === "string" ? search.projeto : "",
-    acesso: typeof search.acesso === "string" ? search.acesso : "",
+    projeto: typeof search["projeto"] === "string" ? search["projeto"] : "",
+    acesso: typeof search["acesso"] === "string" ? search["acesso"] : "",
   }),
   head: () => ({ meta: [{ title: "Consulta de equipamentos — Almoxarifado" }] }),
   component: ConsultaEquipamentosPage,
@@ -256,7 +256,7 @@ function ConsultaEquipamentosPage() {
     }));
     const sheet = XLSX.utils.json_to_sheet(linhas);
     sheet["!cols"] = Object.keys(linhas[0] ?? {}).map(() => ({ wch: 20 }));
-    sheet["!autofilter"] = { ref: sheet["!ref"] };
+    sheet["!autofilter"] = { ref: sheet["!ref"] ?? "A1" };
     const range = XLSX.utils.decode_range(sheet["!ref"] ?? "A1");
     for (let c = range.s.c; c <= range.e.c; c++) {
       const cell = sheet[XLSX.utils.encode_cell({ r: 0, c })];

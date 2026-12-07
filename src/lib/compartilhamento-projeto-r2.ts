@@ -43,13 +43,13 @@ function validarEnvelope(envelope: string, projetoId: string): string {
     throw new Error("O projeto compartilhado não possui um envelope válido.");
   }
   if (
-    objeto.formato !== "ALMOXARIFADO_SYNC_ENVELOPE" ||
-    objeto.versao !== 1 ||
-    objeto.projeto_id !== projetoId ||
-    typeof objeto.salt !== "string" ||
-    typeof objeto.iv !== "string" ||
-    typeof objeto.dados !== "string" ||
-    typeof objeto.conteudo_sha256 !== "string"
+    objeto["formato"] !== "ALMOXARIFADO_SYNC_ENVELOPE" ||
+    objeto["versao"] !== 1 ||
+    objeto["projeto_id"] !== projetoId ||
+    typeof objeto["salt"] !== "string" ||
+    typeof objeto["iv"] !== "string" ||
+    typeof objeto["dados"] !== "string" ||
+    typeof objeto["conteudo_sha256"] !== "string"
   ) {
     throw new Error("O envelope do projeto não pertence ao projeto informado.");
   }

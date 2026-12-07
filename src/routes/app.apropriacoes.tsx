@@ -79,7 +79,7 @@ type Registro = {
     status: RegistroStatus;
 };
 
-export function ApropriacoesPage() {
+function ApropriacoesPage() {
     const [projetoId] = useProjetoAtivoId();
     const [busca, setBusca] = useState("");
     const [filtroStatus, setFiltroStatus] = useState<"TODOS" | "LIVRES" | "EM_USO" | "MANUTENCAO">("TODOS");

@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import * as XLSX from "xlsx";
 import {
   ArrowRight,
   ArrowRightLeft,
@@ -280,7 +279,7 @@ function abrirImpressao(titulo: string, html: string) {
   window.setTimeout(() => janela.print(), 200);
 }
 
-export function MovimentacoesPage() {
+function MovimentacoesPage() {
   const { produto: produtoParam } = Route.useSearch();
   const [projetoId] = useProjetoAtivoId();
   const dados = useDados(projetoId);
@@ -524,7 +523,8 @@ export function MovimentacoesPage() {
     });
   }, [dados, nomeMap, filtradas]);
 
-  const exportarExcel = () => {
+  const exportarExcel = async () => {
+    const XLSX = await import("xlsx");
     const ws = XLSX.utils.json_to_sheet(
       linhas.map((linha) => ({
         Data: linha.data,

@@ -117,7 +117,7 @@ export async function montarPublicacaoPainelInventario(
         id: inventario.id,
         status: inventario.status,
         data_abertura: inventario.data_abertura,
-        observacao: inventario.observacao,
+        ...(inventario.observacao === undefined ? {} : { observacao: inventario.observacao }),
         escopo,
       },
       funcionario: {

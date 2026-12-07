@@ -12,6 +12,13 @@ function base64UrlToBytes(valor: string): Uint8Array {
   return Uint8Array.from(binario, (caractere) => caractere.charCodeAt(0));
 }
 
+function base64UrlToArrayBuffer(valor: string): ArrayBuffer {
+  const bytes = base64UrlToBytes(valor);
+  const copia = new Uint8Array(bytes.byteLength);
+  copia.set(bytes);
+  return copia.buffer;
+}
+
 export function verificarSuportePush(): SuportePush {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
     return { suportado: false, motivo: "Notificações só podem ser ativadas no navegador." };
@@ -72,7 +79,7 @@ export async function ativarPush(params: {
     subscription = await aguardarComPrazo(
       registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: base64UrlToBytes(params.chavePublica),
+        applicationServerKey: base64UrlToArrayBuffer(params.chavePublica),
       }),
       "Não foi possível registrar este dispositivo para notificações. Se estiver no iPhone ou iPad, instale o site na tela inicial e abra o aplicativo instalado.",
     );
