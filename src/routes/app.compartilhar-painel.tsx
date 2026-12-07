@@ -290,16 +290,27 @@ export function CompartilharPainelPage() {
     try {
       setPublicando(true);
       const publicacao = await montarPublicacaoPainelEquipamentos(projetoId);
-      const resultado = await publicarPainelEquipamentosNuvem({ data: { projetoId, senha: senhaAutorizada, publicacao } });
+      const resultado = await publicarPainelEquipamentosNuvem({
+        data: { projetoId, senha: senhaAutorizada, publicacao },
+      });
       guardarSessao(senhaAutorizada);
       const url = `${window.location.origin}/consulta-equipamentos?projeto=${encodeURIComponent(projetoId)}&acesso=${resultado.token}`;
       const qrDataUrl = await gerarQr(url);
-      const compartilhamentoAtual = { url, qrDataUrl, publicadoEm: resultado.publicadoEm, itens: resultado.itensPublicados };
+      const compartilhamentoAtual = {
+        url,
+        qrDataUrl,
+        publicadoEm: resultado.publicadoEm,
+        itens: resultado.itensPublicados,
+      };
       setCompartilhamentoEquipamentos(compartilhamentoAtual);
       salvarCompartilhamentos({ equipamentos: compartilhamentoAtual });
       toast.success(`${resultado.itensPublicados} registro(s) de equipamento publicado(s).`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar o painel de equipamentos.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível atualizar o painel de equipamentos.",
+      );
     } finally {
       setPublicando(false);
     }
@@ -381,9 +392,15 @@ export function CompartilharPainelPage() {
   const imprimirQrEquipamentos = () => {
     if (!compartilhamentoEquipamentos) return;
     const janela = window.open("", "_blank", "width=900,height=900");
-    if (!janela) { toast.error("O navegador bloqueou a janela de impressão."); return; }
-    janela.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel de equipamentos</title><style>@page{size:A4 portrait;margin:14mm}body{margin:0;background:#f4f7f9;color:#17324d;font-family:Arial,sans-serif}.folha{min-height:265mm;border:1px solid #cbd7df;border-radius:18px;background:#fff;padding:22mm 18mm;position:relative;text-align:center}.folha:before{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:#10b981}.marca{text-transform:uppercase;letter-spacing:2px;font-size:12px;font-weight:bold;color:#1c5877}h1{font-size:30px;margin:12px 0 8px}p{font-size:16px;line-height:1.55;color:#526777}.qr{display:block;width:132mm;height:132mm;margin:24mm auto 15mm;border:12px solid #fff;box-shadow:0 5px 20px #17324d22}.rodape{position:absolute;bottom:14mm;left:18mm;right:18mm;border-top:1px solid #dbe5ea;padding-top:8px;color:#708492;font-size:11px}</style></head><body><main class="folha"><div class="marca">Almoxarifado · Consulta digital</div><h1>Painel de equipamentos</h1><p>Consulte saldos, origem, responsáveis e situação dos equipamentos publicados pelo almoxarifado.</p><img class="qr" src="${compartilhamentoEquipamentos.qrDataUrl}" alt="QR Code do painel de equipamentos"><p>${escapar(compartilhamentoEquipamentos.url)}</p><div class="rodape">Informações somente para consulta · Atualização controlada pelo almoxarifado</div></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
-    janela.document.close(); janela.focus();
+    if (!janela) {
+      toast.error("O navegador bloqueou a janela de impressão.");
+      return;
+    }
+    janela.document.write(
+      `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Painel de equipamentos</title><style>@page{size:A4 portrait;margin:14mm}body{margin:0;background:#f4f7f9;color:#17324d;font-family:Arial,sans-serif}.folha{min-height:265mm;border:1px solid #cbd7df;border-radius:18px;background:#fff;padding:22mm 18mm;position:relative;text-align:center}.folha:before{content:"";position:absolute;inset:0 auto 0 0;width:14px;background:#10b981}.marca{text-transform:uppercase;letter-spacing:2px;font-size:12px;font-weight:bold;color:#1c5877}h1{font-size:30px;margin:12px 0 8px}p{font-size:16px;line-height:1.55;color:#526777}.qr{display:block;width:132mm;height:132mm;margin:24mm auto 15mm;border:12px solid #fff;box-shadow:0 5px 20px #17324d22}.rodape{position:absolute;bottom:14mm;left:18mm;right:18mm;border-top:1px solid #dbe5ea;padding-top:8px;color:#708492;font-size:11px}</style></head><body><main class="folha"><div class="marca">Almoxarifado · Consulta digital</div><h1>Painel de equipamentos</h1><p>Consulte saldos, origem, responsáveis e situação dos equipamentos publicados pelo almoxarifado.</p><img class="qr" src="${compartilhamentoEquipamentos.qrDataUrl}" alt="QR Code do painel de equipamentos"><p>${escapar(compartilhamentoEquipamentos.url)}</p><div class="rodape">Informações somente para consulta · Atualização controlada pelo almoxarifado</div></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`,
+    );
+    janela.document.close();
+    janela.focus();
   };
 
   if (!projetoId)
@@ -399,7 +416,9 @@ export function CompartilharPainelPage() {
             <QrCode className="size-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Painéis públicos</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
+              Painéis públicos
+            </p>
             <h1 className="mt-1 font-display text-2xl font-bold tracking-tight sm:text-3xl">
               Compartilhar painel
             </h1>
@@ -459,53 +478,60 @@ export function CompartilharPainelPage() {
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <div>
                     <h3 className="font-semibold">Escolha o que deseja atualizar</h3>
-                    <p className="text-sm text-muted-foreground">Cada opção publica apenas os dados necessários para aquele painel.</p>
+                    <p className="text-sm text-muted-foreground">
+                      Cada opção publica apenas os dados necessários para aquele painel.
+                    </p>
                   </div>
-                  {publicando && <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-label="Sincronizando" />}
+                  {publicando && (
+                    <Loader2
+                      className="size-4 shrink-0 animate-spin text-primary"
+                      aria-label="Sincronizando"
+                    />
+                  )}
                 </div>
-              <div className="grid gap-2.5 sm:grid-cols-3">
-                <Button
-                  onClick={() => void publicar()}
-                  disabled={publicando}
-                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
-                >
-                  <Share2 className="mr-2 size-5 shrink-0" />
-                  <span>
-                    <span className="block font-semibold">Sincronizar ficha</span>
-                    <span className="block text-xs font-normal opacity-85 sm:mt-1">
-                      Funcionários, CPF, PIN e equipamentos
+                <div className="grid gap-2.5 sm:grid-cols-3">
+                  <Button
+                    onClick={() => void publicar()}
+                    disabled={publicando}
+                    className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
+                  >
+                    <Share2 className="mr-2 size-5 shrink-0" />
+                    <span>
+                      <span className="block font-semibold">Sincronizar ficha</span>
+                      <span className="block text-xs font-normal opacity-85 sm:mt-1">
+                        Funcionários, CPF, PIN e equipamentos
+                      </span>
                     </span>
-                  </span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => void publicarEstoque()}
-                  disabled={publicando}
-                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
-                >
-                  <PackageSearch className="mr-2 size-5 shrink-0" />
-                  <span>
-                    <span className="block font-semibold">Sincronizar estoque</span>
-                    <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
-                      Saldo, unidade, equipe e situação
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => void publicarEstoque()}
+                    disabled={publicando}
+                    className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
+                  >
+                    <PackageSearch className="mr-2 size-5 shrink-0" />
+                    <span>
+                      <span className="block font-semibold">Sincronizar estoque</span>
+                      <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
+                        Saldo, unidade, equipe e situação
+                      </span>
                     </span>
-                  </span>
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => void publicarEquipamentos()}
-                  disabled={publicando}
-                  className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
-                >
-                  <Boxes className="mr-2 size-5 shrink-0" />
-                  <span>
-                    <span className="block font-semibold">Sincronizar equipamentos</span>
-                    <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
-                      Origem, responsáveis e situação
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => void publicarEquipamentos()}
+                    disabled={publicando}
+                    className="h-auto min-h-[68px] justify-start whitespace-normal py-3 text-left sm:min-h-24 sm:flex-col sm:items-start"
+                  >
+                    <Boxes className="mr-2 size-5 shrink-0" />
+                    <span>
+                      <span className="block font-semibold">Sincronizar equipamentos</span>
+                      <span className="block text-xs font-normal text-muted-foreground sm:mt-1">
+                        Origem, responsáveis e situação
+                      </span>
                     </span>
-                  </span>
-                </Button>
-              </div>
+                  </Button>
+                </div>
               </div>
 
               <div className="flex items-start gap-2 rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
@@ -528,11 +554,11 @@ export function CompartilharPainelPage() {
           <div className="flex items-start gap-3 rounded-xl border bg-muted/20 p-3.5 text-sm">
             <Eye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
             <div>
-            <p className="font-semibold text-foreground">Acessos publicados</p>
-            <p className="mt-1">
-              Os links e QR Codes abaixo podem ser reutilizados. A senha não é necessária para
-              copiar, baixar, imprimir ou enviar um acesso já publicado.
-            </p>
+              <p className="font-semibold text-foreground">Acessos publicados</p>
+              <p className="mt-1">
+                Os links e QR Codes abaixo podem ser reutilizados. A senha não é necessária para
+                copiar, baixar, imprimir ou enviar um acesso já publicado.
+              </p>
             </div>
           </div>
 
@@ -692,26 +718,67 @@ export function CompartilharPainelPage() {
             <CardContent className="p-3.5 sm:p-5">
               {compartilhamentoEquipamentos ? (
                 <div className="grid gap-4 sm:grid-cols-[132px_minmax(0,1fr)] sm:items-center lg:grid-cols-[168px_minmax(0,1fr)]">
-                  <img src={compartilhamentoEquipamentos.qrDataUrl} alt="QR Code do painel de equipamentos" className="mx-auto aspect-square w-32 rounded-xl border bg-white p-2 sm:w-full" />
+                  <img
+                    src={compartilhamentoEquipamentos.qrDataUrl}
+                    alt="QR Code do painel de equipamentos"
+                    className="mx-auto aspect-square w-32 rounded-xl border bg-white p-2 sm:w-full"
+                  />
                   <div className="min-w-0 space-y-3">
                     <p className="text-sm text-muted-foreground">
-                      {compartilhamentoEquipamentos.itens} registro(s) publicado(s) em {new Date(compartilhamentoEquipamentos.publicadoEm).toLocaleString("pt-BR")}.
+                      {compartilhamentoEquipamentos.itens} registro(s) publicado(s) em{" "}
+                      {new Date(compartilhamentoEquipamentos.publicadoEm).toLocaleString("pt-BR")}.
                     </p>
                     <div className="flex items-center gap-2 rounded-lg border bg-background p-2">
                       <Link2 className="size-4 shrink-0 text-primary" />
-                      <span className="min-w-0 flex-1 truncate text-sm">{compartilhamentoEquipamentos.url}</span>
-                      <Button size="icon" variant="ghost" onClick={() => void copiarUrl(compartilhamentoEquipamentos.url, "Link dos equipamentos copiado.")} aria-label="Copiar link dos equipamentos"><Copy className="size-4" /></Button>
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {compartilhamentoEquipamentos.url}
+                      </span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() =>
+                          void copiarUrl(
+                            compartilhamentoEquipamentos.url,
+                            "Link dos equipamentos copiado.",
+                          )
+                        }
+                        aria-label="Copiar link dos equipamentos"
+                      >
+                        <Copy className="size-4" />
+                      </Button>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { const link = document.createElement("a"); link.href = compartilhamentoEquipamentos.qrDataUrl; link.download = `qrcode-painel-equipamentos-${projetoId}.png`; link.click(); }}><Download className="mr-1.5 size-4" /> Baixar QR</Button>
-                      <Button size="sm" variant="outline" onClick={() => compartilharLink(compartilhamentoEquipamentos.url, "de equipamentos")}><MessageCircle className="mr-1.5 size-4" /> WhatsApp</Button>
-                      <Button size="sm" variant="outline" onClick={imprimirQrEquipamentos}><Printer className="mr-1.5 size-4" /> Imprimir QR</Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const link = document.createElement("a");
+                          link.href = compartilhamentoEquipamentos.qrDataUrl;
+                          link.download = `qrcode-painel-equipamentos-${projetoId}.png`;
+                          link.click();
+                        }}
+                      >
+                        <Download className="mr-1.5 size-4" /> Baixar QR
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          compartilharLink(compartilhamentoEquipamentos.url, "de equipamentos")
+                        }
+                      >
+                        <MessageCircle className="mr-1.5 size-4" /> WhatsApp
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={imprimirQrEquipamentos}>
+                        <Printer className="mr-1.5 size-4" /> Imprimir QR
+                      </Button>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">
-                  O painel de equipamentos ainda não foi sincronizado. Acesse “Sincronizar dados” para publicá-lo.
+                  O painel de equipamentos ainda não foi sincronizado. Acesse “Sincronizar dados”
+                  para publicá-lo.
                 </div>
               )}
             </CardContent>
