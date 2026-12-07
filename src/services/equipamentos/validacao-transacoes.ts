@@ -232,6 +232,12 @@ export async function validarTransacao(
   movimento: RascunhoMovimentacaoValidavel,
   entradas: ValidacaoTransacaoEntrada[],
 ): Promise<ValidacaoTransacaoRegistro[]> {
+  // A devolução simples encerra a posse do funcionário e não exige PIN ou
+  // reconhecimento facial. Quando ela fizer parte de uma operação protegida
+  // (por exemplo, sinalização de manutenção), a tela envia as evidências em
+  // `entradas` e a validação continua sendo executada normalmente.
+  if (movimento.tipo === "DEVOLUCAO" && entradas.length === 0) return [];
+
   const metodo = await obterMetodoValidacaoTransacao(movimento.projeto_id);
   if (!metodo) return [];
   if (metodo === "PIN") return validarTransacaoPorPin(movimento, entradas);
