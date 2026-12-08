@@ -146,13 +146,14 @@ function PerfilProdutoPage() {
   const inventarioDados = useLiveQuery(async () => {
     if (!projetoId || !produtoId) return { inventarios: [] as Inventario[], itens: [] as InventarioItem[] };
     const db = getDB();
-    const inventarios = await db.inventarios.where("projeto_id").equals(projetoId).toArray();
-    const ids = inventarios.map((item) => item.id);
-    if (!ids.length) return { inventarios, itens: [] as InventarioItem[] };
-    const itens = await db.inventario_itens.where("inventario_id").anyOf(ids).toArray();
+    const [inventarios, itens] = await Promise.all([
+      db.inventarios.where("projeto_id").equals(projetoId).toArray(),
+      db.inventario_itens.where("produto_id").equals(produtoId).toArray(),
+    ]);
+    const inventarioIds = new Set(inventarios.map((item) => item.id));
     return {
       inventarios,
-      itens: itens.filter((item) => item.produto_id === produtoId),
+      itens: itens.filter((item) => inventarioIds.has(item.inventario_id)),
     };
   }, [projetoId, produtoId]);
 
@@ -163,8 +164,13 @@ function PerfilProdutoPage() {
     const db = getDB();
     const itens = await db.documento_itens.where("produto_id").equals(produtoId).toArray();
     const ids = [...new Set(itens.map((item) => item.documento_id))];
-    const documentos = ids.length ? (await db.documentos.bulkGet(ids)).filter((item): item is Documento => Boolean(item)) : [];
-    return { documentos, itens };
+    const documentos = ids.length
+      ? (await db.documentos.bulkGet(ids)).filter(
+          (item): item is Documento => Boolean(item && item.projeto_id === projetoId),
+        )
+      : [];
+    const documentoIds = new Set(documentos.map((item) => item.id));
+    return { documentos, itens: itens.filter((item) => documentoIds.has(item.documento_id)) };
   }, [projetoId, produtoId, configuracao?.modulos.documentos, configuracao?.documentos.habilitado]);
 
   const estoquePorEquipe = useMemo(() => {
@@ -284,7 +290,7 @@ function PerfilProdutoPage() {
     }
 
     return resultado;
-  }, [configuracao?.documentos.habilitado, configuracao?.modulos.documentos, dados, documentoDados?.itens.length, desvios, estatistica, inventarioDados?.inventarios, movimentosProduto, produto, reposicao, ultimoInventarioConcluido]);
+  }, [configuracao?.documentos.habilitado, configuracao?.modulos.documentos, dados, documentoDados?.itens.length, desvios, estatistica, movimentosProduto, produto, reposicao, ultimoInventarioConcluido, ultimoInventarioData]);
 
   const ultimaMovimentacao = movimentosProduto[0];
   console.log(ultimaMovimentacao)

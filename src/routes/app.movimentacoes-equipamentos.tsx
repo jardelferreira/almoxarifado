@@ -5,6 +5,8 @@ import {
   ArrowRight,
   ArrowRightLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ChevronsUpDown,
   ArrowUpFromLine,
   Building2,
@@ -77,6 +79,7 @@ type EstadoUI = {
   manutencao: number;
   empresa: number;
   funcionarios: Map<string, number>;
+  emUso: number;
   devolvido: number;
   baixado: number;
   saldo: number;
@@ -121,6 +124,7 @@ type DadosMovimentacaoRota = Omit<
 > & { validacao?: ValidacaoTransacaoEntrada[] };
 
 const hoje = () => new Date().toISOString().slice(0, 10);
+const ITENS_POR_PAGINA_MOVIMENTACOES = 50;
 
 const formularioInicial: Formulario = {
   tipo: "ENTRADA",
@@ -463,13 +467,16 @@ function MovimentacoesEquipamentosPage() {
   const [filtroTipos, setFiltroTipos] = useState<MovimentacaoEquipamentoTipo[]>([]);
   const [filtroOrigens, setFiltroOrigens] = useState<string[]>([]);
   const [filtroDestinos, setFiltroDestinos] = useState<string[]>([]);
+  const [paginaMovimentacoes, setPaginaMovimentacoes] = useState(0);
   const [dialogAberto, setDialogAberto] = useState(false);
   const [substituicaoAberta, setSubstituicaoAberta] = useState(false);
+  const salvandoSubstituicaoRef = useRef(false);
   const [detalhe, setDetalhe] = useState<MovimentacaoEquipamento | null>(null);
   const [detalheSubstituicao, setDetalheSubstituicao] = useState<SubstituicaoEquipamento | null>(
     null,
   );
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial);
+  const salvandoRef = useRef(false);
   const [salvando, setSalvando] = useState(false);
   const [dialogValidacao, setDialogValidacao] = useState(false);
   const [movimentoPendente, setMovimentoPendente] = useState<DadosMovimentacaoRota | null>(null);
@@ -494,9 +501,8 @@ function MovimentacoesEquipamentosPage() {
   async function carregar() {
     if (!projetoId) return;
     const db = getDB();
-    const [movs, subs, eqs, stocks, emps, teams, funcs] = await Promise.all([
+    const [movs, eqs, stocks, emps, teams, funcs] = await Promise.all([
       movimentacoesEquipamentosRepo.listar(projetoId),
-      substituicoesEquipamentosRepo.listar(projetoId),
       db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.empresas
@@ -519,7 +525,6 @@ function MovimentacoesEquipamentosPage() {
     setMovimentacoes(
       [...movs].sort((a, b) => `${b.criado_em}|${b.id}`.localeCompare(`${a.criado_em}|${a.id}`)),
     );
-    setSubstituicoes(subs);
     setEquipamentos(eqs);
     setEstoques(
       stocks.map((stock) => (stock.ativo === undefined ? { ...stock, ativo: true } : stock)),
@@ -529,8 +534,14 @@ function MovimentacoesEquipamentosPage() {
     setFuncionarios(funcs);
   }
 
+  async function carregarSubstituicoes() {
+    if (!projetoId) return;
+    setSubstituicoes(await substituicoesEquipamentosRepo.listar(projetoId));
+  }
+
   useEffect(() => {
     void carregar();
+    void carregarSubstituicoes();
     // `carregar` is recreated on render, while its only relevant input here
     // is the active project. The callback is also used by the save flow.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -551,6 +562,20 @@ function MovimentacoesEquipamentosPage() {
     () => new Map(funcionarios.map((item) => [item.id, item])),
     [funcionarios],
   );
+  const movimentacoesOrdenadasPorEstoque = useMemo(() => {
+    const porEstoque = new Map<string, MovimentacaoEquipamento[]>();
+    for (const mov of movimentacoes) {
+      const lista = porEstoque.get(mov.estoque_equipamento_id) ?? [];
+      lista.push(mov);
+      porEstoque.set(mov.estoque_equipamento_id, lista);
+    }
+    for (const lista of porEstoque.values()) {
+      lista.sort((a, b) =>
+        `${a.criado_em}|${a.id}`.localeCompare(`${b.criado_em}|${b.id}`),
+      );
+    }
+    return porEstoque;
+  }, [movimentacoes]);
 
   const equipesOperacionais = useMemo(() => {
     const almoxarifado = equipes.find((item) => normalizar(item.nome) === "almoxarifado");
@@ -570,23 +595,18 @@ function MovimentacoesEquipamentosPage() {
         manutencao: 0,
         empresa: 0,
         funcionarios: new Map(),
+        emUso: 0,
         devolvido: 0,
         baixado: 0,
         saldo: stock.quantidade,
       });
     }
 
-    const ordenadas = [...movimentacoes].sort((a, b) =>
-      `${a.criado_em}|${a.id}`.localeCompare(`${b.criado_em}|${b.id}`),
-    );
-
     const pendenciasPorEstoque = new Map<
       string,
-      Array<{
-        tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA";
-        restante: number;
-      }>
+      Array<{ tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA"; restante: number }>
     >();
+    const ordenadas = [...movimentacoesOrdenadasPorEstoque.values()].flat();
 
     for (const mov of ordenadas) {
       const estado = resultado.get(mov.estoque_equipamento_id);
@@ -748,20 +768,18 @@ function MovimentacoesEquipamentosPage() {
       estado.empresa = Math.max(0, estado.empresa);
       estado.baixado = Math.max(0, estado.baixado);
       estado.devolvido = Math.max(0, estado.devolvido);
-      const estoqueAtual = estoques.find((item) => item.id === mov.estoque_equipamento_id);
-      if (estoqueAtual) {
-        estado.saldo = Math.max(0, estoqueAtual.quantidade - estado.devolvido - estado.baixado);
-      }
     }
 
     for (const [stockId, estado] of resultado) {
-      const stock = estoques.find((item) => item.id === stockId);
-      if (!stock) continue;
-      estado.saldo = Math.max(0, stock.quantidade - estado.devolvido - estado.baixado);
+      const stock = estoquePorId.get(stockId);
+      if (stock) {
+        estado.saldo = Math.max(0, stock.quantidade - estado.devolvido - estado.baixado);
+      }
+      estado.emUso = [...estado.funcionarios.values()].reduce((total, quantidade) => total + quantidade, 0);
     }
 
     return resultado;
-  }, [estoques, movimentacoes, equipesOperacionais]);
+  }, [estoques, estoquePorId, movimentacoesOrdenadasPorEstoque, equipesOperacionais]);
 
   // Funcionários que possuem alguma apropriação atual em qualquer registro de estoque.
   // Esta estrutura é independente do equipamento selecionado e pode ser reutilizada
@@ -794,37 +812,51 @@ function MovimentacoesEquipamentosPage() {
 
   // Sinalizações pendentes representam equipamentos já bloqueados no domínio Manutenção.
   // O envio externo consome a pendência correspondente; o retorno encerra o ciclo.
-  const sinalizacoesPendentes = useMemo(() => {
-    const resultado = new Map<string, number>();
-    const porEstoque = new Map<string, MovimentacaoEquipamento[]>();
-
-    for (const mov of movimentacoes) {
-      const lista = porEstoque.get(mov.estoque_equipamento_id) ?? [];
-      lista.push(mov);
-      porEstoque.set(mov.estoque_equipamento_id, lista);
-    }
-
-    for (const [estoqueId, lista] of porEstoque) {
-      let pendente = 0;
-      const ordenadas = [...lista].sort((a, b) =>
-        `${a.criado_em}|${a.id}`.localeCompare(`${b.criado_em}|${b.id}`),
-      );
-
-      for (const mov of ordenadas) {
+  const { sinalizacoesPendentes, pendenciasReentrada } = useMemo(() => {
+    const sinalizacoes = new Map<string, number>();
+    const reentradas = new Map<
+      string,
+      { tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA"; restante: number; origemId: string }
+    >();
+    for (const [estoqueId, lista] of movimentacoesOrdenadasPorEstoque) {
+      let sinalizacaoPendente = 0;
+      const pendentes: Array<{
+        tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA";
+        restante: number;
+        origemId: string;
+      }> = [];
+      for (const mov of lista) {
         if (mov.tipo === "SINALIZAR_MANUTENCAO" || mov.tipo === "MANUTENCAO") {
-          pendente += mov.quantidade;
+          sinalizacaoPendente += mov.quantidade;
         } else if (mov.tipo === "ENVIO" || mov.tipo === "RETIRADA_MANUTENCAO") {
-          pendente = Math.max(0, pendente - mov.quantidade);
+          sinalizacaoPendente = Math.max(0, sinalizacaoPendente - mov.quantidade);
         } else if (mov.tipo === "RETORNO_MANUTENCAO") {
-          pendente = 0;
+          sinalizacaoPendente = 0;
+        }
+
+        if (mov.tipo === "DEVOLUCAO_FORNECEDOR" || mov.tipo === "BAIXA") {
+          pendentes.push({ tipo: mov.tipo, restante: mov.quantidade, origemId: mov.destino_id });
+        } else if (mov.tipo === "REENTRADA") {
+          let restante = mov.quantidade;
+          while (restante > 0 && pendentes.length) {
+            const pendencia = pendentes.at(-1);
+            if (!pendencia) break;
+            const aplicada = Math.min(restante, pendencia.restante);
+            pendencia.restante -= aplicada;
+            restante -= aplicada;
+          }
         }
       }
 
-      if (pendente > 0) resultado.set(estoqueId, pendente);
+      if (sinalizacaoPendente > 0) sinalizacoes.set(estoqueId, sinalizacaoPendente);
+      const ultimaPendencia = pendentes.at(-1);
+      if (ultimaPendencia && ultimaPendencia.restante > 0) {
+        reentradas.set(estoqueId, ultimaPendencia);
+      }
     }
 
-    return resultado;
-  }, [movimentacoes]);
+    return { sinalizacoesPendentes: sinalizacoes, pendenciasReentrada: reentradas };
+  }, [movimentacoesOrdenadasPorEstoque]);
 
   // A sinalização começa no Almoxarifado. O funcionário só participa depois,
   // quando recebe o equipamento novamente por uma saída regular.
@@ -1013,48 +1045,6 @@ function MovimentacoesEquipamentosPage() {
     equipesOperacionais.manutencao?.id,
   ]);
 
-  const pendenciasReentrada = useMemo(() => {
-    const resultado = new Map<
-      string,
-      { tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA"; restante: number; origemId: string }
-    >();
-    const porEstoque = new Map<string, typeof movimentacoes>();
-
-    for (const mov of movimentacoes) {
-      const lista = porEstoque.get(mov.estoque_equipamento_id) ?? [];
-      lista.push(mov);
-      porEstoque.set(mov.estoque_equipamento_id, lista);
-    }
-
-    for (const [estoqueId, lista] of porEstoque) {
-      const pendentes: Array<{
-        tipo: "DEVOLUCAO_FORNECEDOR" | "BAIXA";
-        restante: number;
-        origemId: string;
-      }> = [];
-      const ordenadas = [...lista].sort((a, b) =>
-        `${a.criado_em}|${a.id}`.localeCompare(`${b.criado_em}|${b.id}`),
-      );
-      for (const mov of ordenadas) {
-        if (mov.tipo === "DEVOLUCAO_FORNECEDOR" || mov.tipo === "BAIXA") {
-          pendentes.push({ tipo: mov.tipo, restante: mov.quantidade, origemId: mov.destino_id });
-        } else if (mov.tipo === "REENTRADA") {
-          let restante = mov.quantidade;
-          while (restante > 0 && pendentes.length) {
-            const pendencia = pendentes.at(-1);
-            if (!pendencia) break;
-            const aplicada = Math.min(restante, pendencia.restante);
-            pendencia.restante -= aplicada;
-            restante -= aplicada;
-          }
-        }
-      }
-      const ultima = pendentes.at(-1);
-      if (ultima && ultima.restante > 0) resultado.set(estoqueId, ultima);
-    }
-    return resultado;
-  }, [movimentacoes]);
-
   const estoquesParaReentrada = useMemo(() => {
     if (formulario.tipo !== "REENTRADA") return [];
     return estoques.filter((stock) => {
@@ -1065,47 +1055,15 @@ function MovimentacoesEquipamentosPage() {
   }, [formulario.tipo, estoques, equipamentoPorId, pendenciasReentrada]);
 
   const estoquesDisponiveis = useMemo(() => {
+    if (formulario.tipo !== "SAIDA") return [];
+
     return estoques.filter((stock) => {
       if (stock.ativo === false) return false;
       if (equipamentoPorId.get(stock.equipamento_id)?.ativo === false) return false;
 
       const estado = estados.get(stock.id);
-      if (!estado) return false;
-
-      const emUso = [...estado.funcionarios.values()].reduce(
-        (total, quantidade) => total + quantidade,
-        0,
-      );
-
-      switch (formulario.tipo) {
-        case "SAIDA":
-          // Saída somente pode retirar o que está fisicamente no Almoxarifado.
-          return estado.almoxarifado > 0;
-        case "DEVOLUCAO":
-          // A devolução começa pelo funcionário. A lista de estoque usada
-          // pelo formulário é estoquesDoFuncionario.
-          return false;
-        case "TRANSFERENCIA":
-          return emUso > 0;
-        case "SINALIZAR_MANUTENCAO":
-          return estado.almoxarifado > 0;
-        case "ENVIO":
-          return estado.almoxarifado > 0 || estado.manutencao > 0;
-        case "RETORNO_MANUTENCAO":
-          return estado.manutencao > 0 || estado.empresa > 0;
-        case "BAIXA":
-          return (
-            stock.vinculo === "PROPRIO" && estado.saldo > 0 && estado.almoxarifado === estado.saldo
-          );
-        case "DEVOLUCAO_FORNECEDOR":
-          return estado.almoxarifado > 0 || estado.manutencao > 0;
-        case "REENTRADA":
-          return false;
-        case "ENTRADA":
-          return false;
-        default:
-          return false;
-      }
+      // Saída somente pode retirar o que está fisicamente no Almoxarifado.
+      return (estado?.almoxarifado ?? 0) > 0;
     });
   }, [estoques, estados, equipamentoPorId, formulario.tipo]);
 
@@ -1180,26 +1138,22 @@ function MovimentacoesEquipamentosPage() {
 
   const empresaManutencaoPorEstoque = useMemo(() => {
     const mapa = new Map<string, string>();
-    const ordenadas = [...movimentacoes].sort((a, b) => {
-      const chaveA = `${a.criado_em}|${a.id}`;
-      const chaveB = `${b.criado_em}|${b.id}`;
-      return chaveA.localeCompare(chaveB);
-    });
-
-    for (const movimentacao of ordenadas) {
-      if (
-        (movimentacao.tipo === "ENVIO" || movimentacao.tipo === "RETIRADA_MANUTENCAO") &&
-        movimentacao.tipo_destino === "EMPRESA"
-      ) {
-        mapa.set(movimentacao.estoque_equipamento_id, movimentacao.destino_id);
-      }
-      if (movimentacao.tipo === "RETORNO_MANUTENCAO" && movimentacao.tipo_origem === "EMPRESA") {
-        mapa.delete(movimentacao.estoque_equipamento_id);
+    for (const [estoqueId, lista] of movimentacoesOrdenadasPorEstoque) {
+      for (const movimentacao of lista) {
+        if (
+          (movimentacao.tipo === "ENVIO" || movimentacao.tipo === "RETIRADA_MANUTENCAO") &&
+          movimentacao.tipo_destino === "EMPRESA"
+        ) {
+          mapa.set(estoqueId, movimentacao.destino_id);
+        }
+        if (movimentacao.tipo === "RETORNO_MANUTENCAO" && movimentacao.tipo_origem === "EMPRESA") {
+          mapa.delete(estoqueId);
+        }
       }
     }
 
     return mapa;
-  }, [movimentacoes]);
+  }, [movimentacoesOrdenadasPorEstoque]);
 
   const fluxo = useMemo(() => {
     const tipo = formulario.tipo;
@@ -1381,8 +1335,9 @@ function MovimentacoesEquipamentosPage() {
   ]);
 
   const opcoesFiltros = useMemo(() => {
+    const tiposPresentes = new Set(movimentacoes.map((mov) => mov.tipo));
     const tipos = tiposMovimentacaoVisiveis
-      .filter((tipo) => movimentacoes.some((mov) => mov.tipo === tipo))
+      .filter((tipo) => tiposPresentes.has(tipo))
       .map((tipo) => ({ value: tipo, label: tipoLabels[tipo] }));
 
     const participantes = (tipo: MovimentacaoEquipamentoParte, id: string) => `${tipo}:${id}`;
@@ -1412,19 +1367,22 @@ function MovimentacoesEquipamentosPage() {
 
   const movimentacoesFiltradas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
+    const tiposSelecionados = new Set(filtroTipos);
+    const origensSelecionadas = new Set(filtroOrigens);
+    const destinosSelecionados = new Set(filtroDestinos);
 
     return movimentacoes.filter((mov) => {
-      if (filtroTipos.length > 0 && !filtroTipos.includes(mov.tipo)) {
+      if (tiposSelecionados.size > 0 && !tiposSelecionados.has(mov.tipo)) {
         return false;
       }
 
       const origemKey = `${mov.tipo_origem}:${mov.origem_id}`;
-      if (filtroOrigens.length > 0 && !filtroOrigens.includes(origemKey)) {
+      if (origensSelecionadas.size > 0 && !origensSelecionadas.has(origemKey)) {
         return false;
       }
 
       const destinoKey = `${mov.tipo_destino}:${mov.destino_id}`;
-      if (filtroDestinos.length > 0 && !filtroDestinos.includes(destinoKey)) {
+      if (destinosSelecionados.size > 0 && !destinosSelecionados.has(destinoKey)) {
         return false;
       }
 
@@ -1475,6 +1433,23 @@ function MovimentacoesEquipamentosPage() {
     equipePorId,
     funcionarioPorId,
   ]);
+
+  useEffect(() => {
+    setPaginaMovimentacoes(0);
+  }, [projetoId, busca, filtroTipos, filtroOrigens, filtroDestinos]);
+
+  const paginasMovimentacoes = Math.max(
+    1,
+    Math.ceil(movimentacoesFiltradas.length / ITENS_POR_PAGINA_MOVIMENTACOES),
+  );
+  const paginaMovimentacoesSegura = Math.min(
+    paginaMovimentacoes,
+    paginasMovimentacoes - 1,
+  );
+  const movimentacoesVisiveis = movimentacoesFiltradas.slice(
+    paginaMovimentacoesSegura * ITENS_POR_PAGINA_MOVIMENTACOES,
+    (paginaMovimentacoesSegura + 1) * ITENS_POR_PAGINA_MOVIMENTACOES,
+  );
 
   const filtrosAtivos = filtroTipos.length + filtroOrigens.length + filtroDestinos.length;
 
@@ -1652,13 +1627,19 @@ function MovimentacoesEquipamentosPage() {
     dados: DadosMovimentacaoRota,
     validacao: ValidacaoTransacaoEntrada[] = [],
   ) {
-    await movimentacoesEquipamentosRepo.salvar({ ...dados, validacao });
-    await carregar();
-    setDialogAberto(false);
-    setFormulario({ ...formularioInicial, data: hoje() });
-    if (observacoesRef.current) observacoesRef.current.value = "";
-    if (motivoBaixaRef.current) motivoBaixaRef.current.value = "";
-    toast.success("Movimentação registrada.");
+    if (salvandoRef.current) return;
+    salvandoRef.current = true;
+    try {
+      await movimentacoesEquipamentosRepo.salvar({ ...dados, validacao });
+      await carregar();
+      setDialogAberto(false);
+      setFormulario({ ...formularioInicial, data: hoje() });
+      if (observacoesRef.current) observacoesRef.current.value = "";
+      if (motivoBaixaRef.current) motivoBaixaRef.current.value = "";
+      toast.success("Movimentação registrada.");
+    } finally {
+      salvandoRef.current = false;
+    }
   }
 
   async function confirmarValidacao(validacao: ValidacaoTransacaoEntrada[]) {
@@ -1669,8 +1650,6 @@ function MovimentacoesEquipamentosPage() {
       setDialogValidacao(false);
       setMovimentoPendente(null);
       setRequisitosValidacao([]);
-    } catch (error) {
-      throw error;
     } finally {
       setSalvando(false);
     }
@@ -1705,7 +1684,7 @@ function MovimentacoesEquipamentosPage() {
   }
 
   async function salvarSubstituicao() {
-    if (!projetoId) return;
+    if (!projetoId || salvandoSubstituicaoRef.current) return;
     const origem = estoquePorId.get(formularioSubstituicao.estoqueOrigemId);
     const equipamentoOrigem = origem ? equipamentoPorId.get(origem.equipamento_id) : undefined;
     const equipamentoSubstituto = equipamentoPorId.get(
@@ -1728,6 +1707,7 @@ function MovimentacoesEquipamentosPage() {
       return;
     }
 
+    salvandoSubstituicaoRef.current = true;
     try {
       setSalvandoSubstituicao(true);
       await substituicoesEquipamentosRepo.criar({
@@ -1743,7 +1723,7 @@ function MovimentacoesEquipamentosPage() {
         motivo: formularioSubstituicao.motivo,
         observacoes: formularioSubstituicao.observacoes,
       });
-      await carregar();
+      await Promise.all([carregar(), carregarSubstituicoes()]);
       setSubstituicaoAberta(false);
       toast.success("Substituição concluída: devolução, entrada e herança de consumo registradas.");
     } catch (error) {
@@ -1751,6 +1731,7 @@ function MovimentacoesEquipamentosPage() {
         error instanceof Error ? error.message : "Não foi possível registrar a substituição.",
       );
     } finally {
+      salvandoSubstituicaoRef.current = false;
       setSalvandoSubstituicao(false);
     }
   }
@@ -2321,7 +2302,7 @@ function MovimentacoesEquipamentosPage() {
 
                 <div className="ml-auto flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    Exibindo {movimentacoesFiltradas.length} de {movimentacoes.length}
+                    {movimentacoesFiltradas.length} correspondem aos filtros
                   </span>
                   <Button
                     type="button"
@@ -2364,7 +2345,7 @@ function MovimentacoesEquipamentosPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {movimentacoesFiltradas.map((mov) => {
+                  {movimentacoesVisiveis.map((mov) => {
                     const stock = estoquePorId.get(mov.estoque_equipamento_id);
                     const equipamento = stock
                       ? equipamentoPorId.get(stock.equipamento_id)
@@ -2478,6 +2459,29 @@ function MovimentacoesEquipamentosPage() {
                   )}
                 </tbody>
               </table>
+            </div>
+            <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-muted-foreground">
+                Página {paginaMovimentacoesSegura + 1} de {paginasMovimentacoes} · {movimentacoesFiltradas.length} registro(s)
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={paginaMovimentacoesSegura === 0}
+                  onClick={() => setPaginaMovimentacoes(paginaMovimentacoesSegura - 1)}
+                >
+                  <ChevronLeft className="mr-1 size-4" /> Anterior
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={paginaMovimentacoesSegura >= paginasMovimentacoes - 1}
+                  onClick={() => setPaginaMovimentacoes(paginaMovimentacoesSegura + 1)}
+                >
+                  Próxima <ChevronRight className="ml-1 size-4" />
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -3286,7 +3290,7 @@ function MovimentacoesEquipamentosPage() {
                       <div>
                         <div className="text-muted-foreground">Em uso</div>
                         <strong>
-                          {[...estadoSelecionado.funcionarios.values()].reduce((a, b) => a + b, 0)}
+                          {estadoSelecionado.emUso}
                         </strong>
                       </div>
                       <div>

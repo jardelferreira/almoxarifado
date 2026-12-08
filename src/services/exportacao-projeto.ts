@@ -8,7 +8,26 @@ const COR = {
   zebra: "#F8FAFC",
 };
 
-type Row = any;
+type Row = {
+  id?: unknown;
+  projeto_id?: unknown;
+  categoria_id?: unknown;
+  unidade_id?: unknown;
+  unidade_base_id?: unknown;
+  unidade_consumo_id?: unknown;
+  equipe_id?: unknown;
+  estoque_equipamento_id?: unknown;
+  documento_id?: unknown;
+  inventario_id?: unknown;
+  quantidade?: unknown;
+  sinal?: unknown;
+  tipo?: unknown;
+  produto_id?: unknown;
+  nome?: unknown;
+  sigla?: unknown;
+  estoque_minimo?: unknown;
+  [key: string]: unknown;
+};
 
 type Column = {
   key: string;

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   ArrowDownToLine,
@@ -69,9 +69,12 @@ function RecebimentosPage() {
   const dados = useLiveQuery(
     async () => {
       if (!projetoId) return null;
-      const [documentos, itens, movimentos, produtos, empresas, equipes, locais, unidades] = await Promise.all([
-        documentosRepo.listar(projetoId),
-        db.documento_itens.toArray(),
+      const documentos = await documentosRepo.listar(projetoId);
+      const documentoIds = documentos.map((documento) => documento.id);
+      const [itens, movimentos, produtos, empresas, equipes, locais, unidades] = await Promise.all([
+        documentoIds.length
+          ? db.documento_itens.where("documento_id").anyOf(documentoIds).toArray()
+          : Promise.resolve([]),
         db.movimentacoes.where("projeto_id").equals(projetoId).toArray(),
         db.produtos.where("projeto_id").equals(projetoId).toArray(),
         db.empresas.where("projeto_id").equals(projetoId).toArray(),
@@ -109,13 +112,13 @@ function RecebimentosPage() {
     [dados?.unidades],
   );
 
-  const quantidadeLancada = (itemId: string) =>
+  const quantidadeLancada = useCallback((itemId: string) =>
     (dados?.movimentos ?? [])
       .filter((movimento) => movimento.documento_item_id === itemId)
       .reduce((total, movimento) => {
         const sinal = movimento.sinal ?? (movimento.tipo === "SAIDA" ? -1 : 1);
         return total + movimento.quantidade * sinal;
-      }, 0);
+      }, 0), [dados?.movimentos]);
 
   const itensPendentesPorDocumento = useMemo(() => {
     const mapa = new Map<string, DocumentoItem[]>();
@@ -127,7 +130,7 @@ function RecebimentosPage() {
       mapa.set(item.documento_id, lista);
     }
     return mapa;
-  }, [dados]);
+  }, [dados?.itens, quantidadeLancada]);
 
   const documentosPendentes = useMemo(() => {
     if (!dados) return [];

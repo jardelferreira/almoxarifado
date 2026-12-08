@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     ClipboardCheck,
+    ChevronLeft,
+    ChevronRight,
     Download,
     PackageCheck,
     Search,
@@ -40,7 +42,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { getDB } from "@/db/db";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
 import { movimentacoesEquipamentosRepo } from "@/services/equipamentos/movimentacoes-repo";
-import { estadoEquipamentosRepo, type EstadoEstoqueEquipamento } from "@/services/equipamentos/estado-repo";
+import {
+    criarContextoCalculoEstado,
+    estadoEquipamentosRepo,
+    type EstadoEstoqueEquipamento,
+} from "@/services/equipamentos/estado-repo";
 import type {
     Equipamento,
     EstoqueEquipamento,
@@ -79,10 +85,14 @@ type Registro = {
     status: RegistroStatus;
 };
 
+const REGISTROS_POR_PAGINA = 25;
+
 function ApropriacoesPage() {
     const [projetoId] = useProjetoAtivoId();
     const [busca, setBusca] = useState("");
     const [filtroStatus, setFiltroStatus] = useState<"TODOS" | "LIVRES" | "EM_USO" | "MANUTENCAO">("TODOS");
+    const [pagina, setPagina] = useState(0);
+    const operacaoRef = useRef(false);
     const [selecionado, setSelecionado] = useState<Registro | null>(null);
     const [dialogApropriar, setDialogApropriar] = useState(false);
     const [dialogDevolver, setDialogDevolver] = useState(false);
@@ -113,6 +123,12 @@ function ApropriacoesPage() {
 
         const equipamentosPorId = new Map(equipamentos.map((item) => [item.id, item]));
         const funcionariosMap = new Map(funcionarios.map((item) => [item.id, item]));
+        const contextoEstado = criarContextoCalculoEstado({
+            estoques,
+            equipamentos,
+            equipesProjeto: equipes,
+            movimentacoes,
+        });
 
         const errosEstado: Array<{ estoqueId: string; equipamentoNome: string; mensagem: string }> = [];
 
@@ -124,7 +140,7 @@ function ApropriacoesPage() {
                     if (!equipamento) return null;
 
                     try {
-                        const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+                        const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
                         const apropriacoes = [...estado.funcionarios.entries()]
                             .filter(([, quantidade]) => quantidade > 0)
                             .map(([funcionarioId, quantidade]) => {
@@ -170,6 +186,7 @@ function ApropriacoesPage() {
             empresas,
             categorias,
             movimentacoes,
+            movimentacoesPorEstoque: contextoEstado.movimentacoesPorEstoque,
             errosEstado,
         };
     }, [projetoId]);
@@ -200,6 +217,17 @@ function ApropriacoesPage() {
                 .includes(termo);
         });
     }, [dados, busca, filtroStatus]);
+
+    const totalPaginas = Math.max(1, Math.ceil(registros.length / REGISTROS_POR_PAGINA));
+    const paginaAtual = Math.min(pagina, totalPaginas - 1);
+    const registrosVisiveis = useMemo(() => {
+        const inicio = paginaAtual * REGISTROS_POR_PAGINA;
+        return registros.slice(inicio, inicio + REGISTROS_POR_PAGINA);
+    }, [registros, paginaAtual]);
+
+    useEffect(() => {
+        setPagina(0);
+    }, [busca, filtroStatus]);
 
     const funcionariosOpcoes = useMemo(() => {
         if (!dados) return [];
@@ -235,9 +263,7 @@ function ApropriacoesPage() {
 
     const historicoSelecionado = useMemo(() => {
         if (!selecionado || !dados) return [];
-        const movimentos = dados.movimentacoes.filter(
-            (movimento) => movimento.estoque_equipamento_id === selecionado.estoque.id,
-        );
+        const movimentos = dados.movimentacoesPorEstoque.get(selecionado.estoque.id) ?? [];
         return construirHistoricoEquipamento(selecionado.equipamento, movimentos, participantes);
     }, [selecionado, dados, participantes]);
 
@@ -251,6 +277,7 @@ function ApropriacoesPage() {
     };
 
     const salvarApropriacao = async (validacao: ValidacaoTransacaoEntrada[] = []) => {
+        if (operacaoRef.current) return;
         if (!projetoId || !selecionado || !funcionarioId) {
             toast.error("Selecione um funcionário.");
             return;
@@ -266,6 +293,7 @@ function ApropriacoesPage() {
             return;
         }
 
+        operacaoRef.current = true;
         setSalvando(true);
         try {
             const estadoAtual = await estadoEquipamentosRepo.calcular(
@@ -369,6 +397,7 @@ function ApropriacoesPage() {
             toast.error(error instanceof Error ? error.message : "Não foi possível apropriar o equipamento.");
             return false;
         } finally {
+            operacaoRef.current = false;
             setSalvando(false);
         }
     };
@@ -385,6 +414,7 @@ function ApropriacoesPage() {
     };
 
     const removerApropriacao = async (validacao: ValidacaoTransacaoEntrada[] = []) => {
+        if (operacaoRef.current) return;
         const alvo = alvoDevolucao;
 
         if (!projetoId || !alvo || !funcionarioDevolucaoId) return;
@@ -395,6 +425,7 @@ function ApropriacoesPage() {
             return;
         }
 
+        operacaoRef.current = true;
         setSalvando(true);
 
         try {
@@ -445,6 +476,7 @@ function ApropriacoesPage() {
             );
             return false;
         } finally {
+            operacaoRef.current = false;
             setSalvando(false);
         }
     };
@@ -473,9 +505,7 @@ function ApropriacoesPage() {
                 equipeProprietaria,
                 proprietario,
                 status: selecionado.status,
-                movimentacoes: dados.movimentacoes.filter(
-                    (movimento) => movimento.estoque_equipamento_id === selecionado.estoque.id,
-                ),
+                movimentacoes: dados.movimentacoesPorEstoque.get(selecionado.estoque.id) ?? [],
                 maps: participantes,
             });
             toast.success("Relatório aberto para impressão ou salvamento em PDF.");
@@ -592,7 +622,7 @@ function ApropriacoesPage() {
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
-                                {registros.map((item) => (
+                                {registrosVisiveis.map((item) => (
                                     <tr key={item.estoque.id} className="group hover:bg-muted/30">
                                         <td className="px-4 py-3">
                                             <button type="button" className="text-left" onClick={() => setSelecionado(item)}>
@@ -660,7 +690,7 @@ function ApropriacoesPage() {
                     </div>
 
                     <div className="space-y-2 p-3 md:hidden">
-                        {registros.map((item) => (
+                        {registrosVisiveis.map((item) => (
                             <div key={item.estoque.id} className="rounded-xl border bg-card p-4 shadow-sm transition hover:bg-muted/30">
                                 <button type="button" onClick={() => setSelecionado(item)} className="w-full text-left">
                                     <div className="flex items-start justify-between gap-3">
@@ -708,6 +738,21 @@ function ApropriacoesPage() {
                             </div>
                         ))}
                     </div>
+
+                    {registros.length > 0 && (
+                        <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                            <span>Mostrando {paginaAtual * REGISTROS_POR_PAGINA + 1}–{Math.min((paginaAtual + 1) * REGISTROS_POR_PAGINA, registros.length)} de {registros.length} equipamentos</span>
+                            <div className="flex items-center justify-between gap-2 sm:justify-end">
+                                <span>Página {paginaAtual + 1} de {totalPaginas}</span>
+                                <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual === 0} onClick={() => setPagina((atual) => Math.max(0, atual - 1))}>
+                                    <ChevronLeft className="mr-1 size-4" />Anterior
+                                </Button>
+                                <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPagina((atual) => Math.min(totalPaginas - 1, atual + 1))}>
+                                    Próxima<ChevronRight className="ml-1 size-4" />
+                                </Button>
+                            </div>
+                        </div>
+                    )}
 
                     {registros.length === 0 && (
                         <div className="px-4 py-12 text-center text-sm text-muted-foreground">Nenhum equipamento encontrado para os filtros atuais.</div>

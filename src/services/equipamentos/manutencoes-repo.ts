@@ -1,5 +1,7 @@
 import { getDB, uid } from "@/db/db";
 import type {
+  Equipamento,
+  EstoqueEquipamento,
   ManutencaoEquipamento,
   ManutencaoEquipamentoOrigem,
   ManutencaoEquipamentoStatusDetalhamento,
@@ -125,7 +127,7 @@ function normalizarOcorrencia(row: StoredManutencao): ManutencaoEquipamento {
   };
 }
 
-async function verificarProjeto(projetoId: string, estoqueId: string): Promise<{ estoque: any; equipamento: any }> {
+async function verificarProjeto(projetoId: string, estoqueId: string): Promise<{ estoque: EstoqueEquipamento; equipamento: Equipamento }> {
   const db = getDB();
   const estoque = await db.estoque_equipamentos.get(estoqueId);
   if (!estoque || estoque.projeto_id !== projetoId) {
@@ -161,7 +163,7 @@ async function salvarInterno(ocorrencia: ManutencaoEquipamento): Promise<Manuten
 
 function novoBase(
   projetoId: string,
-  estoque: any,
+  estoque: EstoqueEquipamento,
   tipo: ManutencaoEquipamentoTipo,
   motivo: string,
   origem: ManutencaoEquipamentoOrigem,

@@ -211,10 +211,18 @@ async function carregarConsumoReal(
   });
   if (!filtrados.length) return new Map();
 
-  const movimentacoes = await db.movimentacoes.toArray();
+  const movimentacaoIds = [...new Set(filtrados.map((consumo) => consumo.movimentacao_id))];
+  const movimentacoes = (await db.movimentacoes.bulkGet(movimentacaoIds)).filter(
+    (movimento): movimento is NonNullable<typeof movimento> =>
+      Boolean(movimento && movimento.projeto_id === projetoId),
+  );
   const movimentoPorId = new Map(movimentacoes.map((movimento) => [movimento.id, movimento]));
-  const produtos = await db.produtos.toArray();
-  const produtoPorId = new Map(produtos.map((produto) => [produto.id, produto]));
+  const produtoIds = [...new Set(movimentacoes.map((movimento) => movimento.produto_id).filter(Boolean))];
+  const produtos = (await db.produtos.bulkGet(produtoIds)).filter(
+    (produto): produto is NonNullable<typeof produto> =>
+      Boolean(produto && produto.projeto_id === projetoId),
+  );
+  const produtoIdsDoProjeto = new Set(produtos.map((produto) => produto.id));
   const out = new Map<string, Map<string, { quantidade: number; custo: number }>>();
 
   for (const consumo of filtrados) {
@@ -233,7 +241,7 @@ async function carregarConsumoReal(
   for (const [equipamentoId, produtosMap] of out) {
     const saneado = new Map<string, { quantidade: number; custo: number }>();
     for (const [produtoId, valor] of produtosMap) {
-      if (!produtoPorId.has(produtoId)) continue;
+      if (!produtoIdsDoProjeto.has(produtoId)) continue;
       saneado.set(produtoId, { quantidade: arredondar(valor.quantidade), custo: arredondar(valor.custo) });
     }
     out.set(equipamentoId, saneado);

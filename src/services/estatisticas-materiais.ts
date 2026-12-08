@@ -2361,19 +2361,25 @@ export function calcularPlanoInventarioInteligente(
   const produtoMap = new Map(produtosAtivos.map((produto) => [produto.id, produto]));
   const equipeMap = new Map(equipesAtivas.map((equipe) => [equipe.id, equipe]));
   const concluidos = inventarios.filter((inventario) => inventario.status === "CONCLUIDO");
+  const concluidoPorId = new Map(concluidos.map((inventario) => [inventario.id, inventario]));
   const abertos = new Set(inventarios.filter((inventario) => inventario.status === "ABERTO").map((inventario) => inventario.id));
+  const diasNoPeriodo = diferencaDiasPeriodo(periodo);
+  const hoje = new Date();
 
   const saldoPorPosicao = new Map<string, number>();
   const saidasPorPosicao = new Map<string, { quantidade: number; registros: number }>();
-  const posicoes = new Set<string>();
+  const posicoes = new Map<string, { produtoId: string; equipeId: string }>();
 
   for (const movimento of movimentacoes) {
     if (!produtoMap.has(movimento.produto_id) || !equipeMap.has(movimento.equipe_id)) continue;
     const chave = `${movimento.produto_id}:${movimento.equipe_id}`;
     saldoPorPosicao.set(chave, (saldoPorPosicao.get(chave) ?? 0) + calcularEfeitoMovimentoLocal(movimento));
-    posicoes.add(chave);
+    if (!posicoes.has(chave)) {
+      posicoes.set(chave, { produtoId: movimento.produto_id, equipeId: movimento.equipe_id });
+    }
 
-    if (movimento.tipo === "SAIDA" && movimento.data.slice(0, 10) >= periodo.de && movimento.data.slice(0, 10) <= periodo.ate) {
+    const dataMovimento = movimento.data.slice(0, 10);
+    if (movimento.tipo === "SAIDA" && dataMovimento >= periodo.de && dataMovimento <= periodo.ate) {
       const atual = saidasPorPosicao.get(chave) ?? { quantidade: 0, registros: 0 };
       atual.quantidade += movimento.quantidade;
       atual.registros += 1;
@@ -2382,79 +2388,86 @@ export function calcularPlanoInventarioInteligente(
   }
 
   const ultimaPorPosicao = new Map<string, string>();
-  for (const item of inventarioItens) {
-    if (!abertos.has(item.inventario_id)) {
-      const inventario = concluidos.find((registro) => registro.id === item.inventario_id);
-      if (!inventario) continue;
-      const data = inventario.data_encerramento ?? inventario.data_abertura;
-      const chave = `${item.produto_id}:${item.equipe_id}`;
-      const anterior = ultimaPorPosicao.get(chave);
-      if (!anterior || data > anterior) ultimaPorPosicao.set(chave, data);
-      posicoes.add(chave);
-    }
-  }
-
   const inventariadasAbertas = new Set<string>();
-  for (const inventario of inventarios) {
-    if (inventario.status !== "ABERTO") continue;
-    for (const item of inventarioItens) {
-      if (item.inventario_id === inventario.id) inventariadasAbertas.add(`${item.produto_id}:${item.equipe_id}`);
+  for (const item of inventarioItens) {
+    if (abertos.has(item.inventario_id)) {
+      inventariadasAbertas.add(`${item.produto_id}:${item.equipe_id}`);
+      continue;
+    }
+
+    const inventario = concluidoPorId.get(item.inventario_id);
+    if (!inventario) continue;
+    const data = inventario.data_encerramento ?? inventario.data_abertura;
+    const chave = `${item.produto_id}:${item.equipe_id}`;
+    const anterior = ultimaPorPosicao.get(chave);
+    if (!anterior || data > anterior) ultimaPorPosicao.set(chave, data);
+    if (!posicoes.has(chave)) {
+      posicoes.set(chave, { produtoId: item.produto_id, equipeId: item.equipe_id });
     }
   }
 
-  const itens = [...posicoes]
-    .map((chave) => {
-      const [produtoId = "", equipeId = ""] = chave.split(":");
-      const produto = produtoMap.get(produtoId);
-      const equipe = equipeMap.get(equipeId);
-      if (!produto || !equipe) return null;
+  let altas = 0;
+  let medias = 0;
+  let acompanhar = 0;
+  const equipesEnvolvidas = new Set<string>();
+  const itens: PlanoInventarioItem[] = [];
+  for (const [chave, posicao] of posicoes) {
+    if (inventariadasAbertas.has(chave)) continue;
+    const { produtoId, equipeId } = posicao;
+    const produto = produtoMap.get(produtoId);
+    const equipe = equipeMap.get(equipeId);
+    if (!produto || !equipe) continue;
 
-      const estoqueAtual = saldoPorPosicao.get(chave) ?? 0;
-      const estoqueMinimo = produto.estoque_minimo;
-      const saidas = saidasPorPosicao.get(chave) ?? { quantidade: 0, registros: 0 };
-      const coberturaDias = saidas.quantidade > 0 ? Math.max(0, estoqueAtual) / (saidas.quantidade / diferencaDiasPeriodo(periodo)) : null;
-      const ultimoInventario = ultimaPorPosicao.get(chave) ?? null;
-      const diasDesdeInventario = diferencaDiasLocal(ultimoInventario);
-      const motivos: PlanoInventarioMotivo[] = [];
+    const estoqueAtual = saldoPorPosicao.get(chave) ?? 0;
+    const estoqueMinimo = produto.estoque_minimo;
+    const saidas = saidasPorPosicao.get(chave) ?? { quantidade: 0, registros: 0 };
+    const coberturaDias = saidas.quantidade > 0 ? Math.max(0, estoqueAtual) / (saidas.quantidade / diasNoPeriodo) : null;
+    const ultimoInventario = ultimaPorPosicao.get(chave) ?? null;
+    const diasDesdeInventario = diferencaDiasLocal(ultimoInventario, hoje);
+    const motivos: PlanoInventarioMotivo[] = [];
 
-      if (estoqueAtual <= 0 && saidas.registros >= 3) motivos.push({ codigo: "SALDO_RISCO", label: "Saldo zerado/negativo com ≥ 3 saídas", pontos: 4 });
-      if (estoqueAtual < estoqueMinimo) motivos.push({ codigo: "ABAIXO_MINIMO", label: "Saldo abaixo do estoque mínimo", pontos: 3 });
-      if (coberturaDias != null && coberturaDias <= 7) motivos.push({ codigo: "COBERTURA_7", label: "Cobertura estimada até 7 dias", pontos: 3 });
-      else if (coberturaDias != null && coberturaDias <= 15) motivos.push({ codigo: "COBERTURA_15", label: "Cobertura estimada entre 8 e 15 dias", pontos: 2 });
-      if (saidas.registros >= 3) motivos.push({ codigo: "SAIDAS_FREQUENTES", label: "≥ 3 saídas no período", pontos: 2 });
-      if (!ultimoInventario) motivos.push({ codigo: "NUNCA_INVENTARIADO", label: "Posição nunca inventariada", pontos: 2 });
-      else if ((diasDesdeInventario ?? 0) >= 90) motivos.push({ codigo: "INVENTARIO_ANTIGO", label: "Último inventário há ≥ 90 dias", pontos: 2 });
+    if (estoqueAtual <= 0 && saidas.registros >= 3) motivos.push({ codigo: "SALDO_RISCO", label: "Saldo zerado/negativo com ≥ 3 saídas", pontos: 4 });
+    if (estoqueAtual < estoqueMinimo) motivos.push({ codigo: "ABAIXO_MINIMO", label: "Saldo abaixo do estoque mínimo", pontos: 3 });
+    if (coberturaDias != null && coberturaDias <= 7) motivos.push({ codigo: "COBERTURA_7", label: "Cobertura estimada até 7 dias", pontos: 3 });
+    else if (coberturaDias != null && coberturaDias <= 15) motivos.push({ codigo: "COBERTURA_15", label: "Cobertura estimada entre 8 e 15 dias", pontos: 2 });
+    if (saidas.registros >= 3) motivos.push({ codigo: "SAIDAS_FREQUENTES", label: "≥ 3 saídas no período", pontos: 2 });
+    if (!ultimoInventario) motivos.push({ codigo: "NUNCA_INVENTARIADO", label: "Posição nunca inventariada", pontos: 2 });
+    else if ((diasDesdeInventario ?? 0) >= 90) motivos.push({ codigo: "INVENTARIO_ANTIGO", label: "Último inventário há ≥ 90 dias", pontos: 2 });
 
-      const pontos = motivos.reduce((total, motivo) => total + motivo.pontos, 0);
-      const prioridade = pontos >= 6 ? "alta" : pontos >= 3 ? "media" : pontos >= 1 ? "acompanhar" : "acompanhar";
-      return {
-        produtoId,
-        equipeId,
-        estoqueAtual: Number(estoqueAtual.toFixed(4)),
-        estoqueMinimo: Number(estoqueMinimo.toFixed(4)),
-        coberturaDias: coberturaDias == null ? null : Number(coberturaDias.toFixed(1)),
-        saidas30Dias: saidas.registros,
-        quantidadeSaida30Dias: Number(saidas.quantidade.toFixed(4)),
-        ultimoInventario,
-        diasDesdeInventario,
-        pontos,
-        prioridade: prioridade as "alta" | "media" | "acompanhar",
-        motivos,
-      };
-    })
-    .filter((item): item is PlanoInventarioItem => item !== null)
-    .filter((item) => !inventariadasAbertas.has(`${item.produtoId}:${item.equipeId}`))
-    .filter((item) => item.pontos >= 1)
-    .sort((a, b) => b.pontos - a.pontos || (a.coberturaDias ?? Infinity) - (b.coberturaDias ?? Infinity));
+    const pontos = motivos.reduce((total, motivo) => total + motivo.pontos, 0);
+    if (pontos < 1) continue;
+    const prioridade = pontos >= 6 ? "alta" : pontos >= 3 ? "media" : "acompanhar";
+    const item: PlanoInventarioItem = {
+      produtoId,
+      equipeId,
+      estoqueAtual: Number(estoqueAtual.toFixed(4)),
+      estoqueMinimo: Number(estoqueMinimo.toFixed(4)),
+      coberturaDias: coberturaDias == null ? null : Number(coberturaDias.toFixed(1)),
+      saidas30Dias: saidas.registros,
+      quantidadeSaida30Dias: Number(saidas.quantidade.toFixed(4)),
+      ultimoInventario,
+      diasDesdeInventario,
+      pontos,
+      prioridade,
+      motivos,
+    };
+    itens.push(item);
+    equipesEnvolvidas.add(equipeId);
+    if (prioridade === "alta") altas += 1;
+    else if (prioridade === "media") medias += 1;
+    else acompanhar += 1;
+  }
+
+  itens.sort((a, b) => b.pontos - a.pontos || (a.coberturaDias ?? Infinity) - (b.coberturaDias ?? Infinity));
 
   return {
     periodo,
     posicoesAnalisadas: posicoes.size,
     posicoesComInventarioAberto: inventariadasAbertas.size,
-    equipesEnvolvidas: new Set(itens.map((item) => item.equipeId)).size,
-    altas: itens.filter((item) => item.prioridade === "alta").length,
-    medias: itens.filter((item) => item.prioridade === "media").length,
-    acompanhar: itens.filter((item) => item.prioridade === "acompanhar").length,
+    equipesEnvolvidas: equipesEnvolvidas.size,
+    altas,
+    medias,
+    acompanhar,
     itens,
     criterios: [
       { label: "Saldo em risco", pontos: "+4", condicao: "saldo ≤ 0 e pelo menos 3 saídas no período" },

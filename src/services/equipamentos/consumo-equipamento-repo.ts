@@ -7,7 +7,10 @@ import {
   arredondarQuantidade,
   quantidadeLiquidaDaSaida,
 } from "@/services/equipamentos/consumo-devolucao";
-import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
+import {
+  criarContextoCalculoEstado,
+  estadoEquipamentosRepo,
+} from "@/services/equipamentos/estado-repo";
 import type {
   ConsumoEquipamento,
   Equipamento,
@@ -369,6 +372,16 @@ async function avaliarCandidatos(
   const equipamentoPorId = new Map(
     equipamentos.map((equipamento) => [equipamento.id, equipamento]),
   );
+  const [equipesProjeto, movimentacoesProjeto] = await Promise.all([
+    db.equipes.where("projeto_id").equals(projetoId).toArray(),
+    db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
+  ]);
+  const contextoEstado = criarContextoCalculoEstado({
+    estoques,
+    equipamentos,
+    equipesProjeto,
+    movimentacoes: movimentacoesProjeto,
+  });
 
   const avaliacoes = await Promise.all(
     estoques.map(async (estoque): Promise<AvaliacaoEstoque | null> => {
@@ -395,7 +408,7 @@ async function avaliarCandidatos(
        */
       let estado: Awaited<ReturnType<typeof estadoEquipamentosRepo.calcular>>;
       try {
-        estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+        estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
       } catch (error) {
         const detalhe = error instanceof Error ? error.message : String(error);
         // O pré-filtro já garante que este registro foi destinado ao
@@ -563,13 +576,22 @@ async function listarOpcoesApropriacao(
 
   // Tudo que não depende do equipamento é carregado UMA vez: antes havia uma
   // consulta de regras por equipamento (centenas de idas ao banco).
-  const [estoques, equipamentos, funcionarios, regrasDoProjeto] =
+  const [estoques, equipamentos, funcionarios, regrasDoProjeto, equipesProjeto, movimentacoesProjeto] =
     await Promise.all([
       db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
       regrasConsumoEquipamentosRepo.listarProjeto(projetoId),
+      db.equipes.where("projeto_id").equals(projetoId).toArray(),
+      db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
     ]);
+
+  const contextoEstado = criarContextoCalculoEstado({
+    estoques,
+    equipamentos,
+    equipesProjeto,
+    movimentacoes: movimentacoesProjeto,
+  });
 
   const equipamentoPorId = new Map(
     equipamentos.map((equipamento) => [equipamento.id, equipamento]),
@@ -602,7 +624,7 @@ async function listarOpcoesApropriacao(
 
     let estado: Awaited<ReturnType<typeof estadoEquipamentosRepo.calcular>>;
     try {
-      estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+      estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
     } catch {
       // Histórico inconsistente: o item continua aparecendo (para permitir
       // apropriação tardia consciente) em vez de derrubar a lista inteira.

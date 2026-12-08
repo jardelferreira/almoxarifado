@@ -2,7 +2,7 @@ import type { EquipamentoStatus, EquipamentoTipoControle, EquipamentoVinculo, Mo
 import type { ID } from "./common";
 import type { PeriodoCustoEquipamento } from "./custo-equipamento";
 
-export interface PeriodoEstatisticasEquipamentos extends PeriodoCustoEquipamento {}
+export type PeriodoEstatisticasEquipamentos = PeriodoCustoEquipamento;
 
 export interface EstatisticaEquipamentoLinha {
   equipamento_id: ID;

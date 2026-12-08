@@ -110,6 +110,15 @@ async function calcularLimiteFinanceiro(
 }
 
 export const financeiroDocumentosEquipamentosRepo = {
+  async listarDocumentosDasManutencoesDoProjeto(
+    projetoId: string,
+  ): Promise<ManutencaoDocumento[]> {
+    return getDB().manutencao_documentos
+      .where("projeto_id")
+      .equals(projetoId)
+      .toArray();
+  },
+
   async listarDocumentosDaManutencao(
     projetoId: string,
     manutencaoId: string,
@@ -224,7 +233,7 @@ export const financeiroDocumentosEquipamentosRepo = {
       dados.documentoItemId,
     );
 
-    let manutencaoId: string | null = dados.manutencaoId ?? null;
+    const manutencaoId: string | null = dados.manutencaoId ?? null;
     if (manutencaoId) {
       const manutencao = await obterManutencaoValida(projetoId, manutencaoId);
       if (manutencao.estoque_equipamento_id !== estoque.id) {

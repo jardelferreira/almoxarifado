@@ -10,6 +10,7 @@ import type {
   Equipamento,
   EstoqueEquipamento,
   MovimentacaoEquipamento,
+  Documento,
 } from "@/types";
 
 function normalizarDia(valor: string): string {
@@ -221,21 +222,32 @@ async function obterDadosEstoque(
   return { equipamento, estoque };
 }
 
+type DadosPrecarregadosCusto = {
+  equipamento?: Equipamento;
+  estoque?: EstoqueEquipamento;
+  documentos?: Documento[];
+  documentosPorId?: Map<string, Documento>;
+};
+
 async function calcularEstoque(
   projetoId: string,
   estoqueId: string,
   periodo: PeriodoCustoEquipamento,
+  dadosPrecarregados?: DadosPrecarregadosCusto,
 ): Promise<ResumoCustoEfetivoEquipamento> {
   validarPeriodo(periodo);
 
   const db = getDB();
-  const { equipamento, estoque } = await obterDadosEstoque(projetoId, estoqueId);
+  const dadosEstoque = dadosPrecarregados?.equipamento && dadosPrecarregados.estoque
+    ? { equipamento: dadosPrecarregados.equipamento, estoque: dadosPrecarregados.estoque }
+    : await obterDadosEstoque(projetoId, estoqueId);
+  const { equipamento, estoque } = dadosEstoque;
 
   const [consumos, apropriacoes, movimentos, documentos] = await Promise.all([
     db.consumos_equipamentos.where("estoque_equipamento_id").equals(estoqueId).toArray(),
     db.apropriacoes_financeiras_equipamentos.where("estoque_equipamento_id").equals(estoqueId).toArray(),
     db.movimentacoes_equipamentos.where("estoque_equipamento_id").equals(estoqueId).toArray(),
-    db.documentos.where("projeto_id").equals(projetoId).toArray(),
+    dadosPrecarregados?.documentos ?? db.documentos.where("projeto_id").equals(projetoId).toArray(),
   ]);
 
   const inicio = periodo.inicio;
@@ -280,7 +292,8 @@ async function calcularEstoque(
   let custoManutencao = 0;
   let apropriacoesManutencao = 0;
   let apropriacoesSemManutencao = 0;
-  const documentosPorId = new Map(documentos.map((documento) => [documento.id, documento]));
+  const documentosPorId = dadosPrecarregados?.documentosPorId ??
+    new Map(documentos.map((documento) => [documento.id, documento]));
 
   for (const apropriacao of apropriacoes) {
     const documento = documentosPorId.get(apropriacao.documento_id);
@@ -339,6 +352,30 @@ async function calcularEstoque(
   };
 }
 
+function agregarResumos(
+  projetoId: string,
+  equipamentoId: string,
+  periodo: PeriodoCustoEquipamento,
+  resumos: ResumoCustoEfetivoEquipamento[],
+): ResumoCustoEfetivoEquipamentoAgregado {
+  return {
+    projeto_id: projetoId,
+    equipamento_id: equipamentoId,
+    periodo: { ...periodo },
+    custo_operacional: arredondar(resumos.reduce((total, item) => total + item.custo_operacional, 0)),
+    custo_manutencao: arredondar(resumos.reduce((total, item) => total + item.custo_manutencao, 0)),
+    custo_recorrente: arredondar(resumos.reduce((total, item) => total + item.custo_recorrente, 0)),
+    custo_total: arredondar(resumos.reduce((total, item) => total + item.custo_total, 0)),
+    quantidade_consumida: arredondar(resumos.reduce((total, item) => total + item.quantidade_consumida, 0)),
+    consumos_com_custo: resumos.reduce((total, item) => total + item.consumos_com_custo, 0),
+    consumos_sem_custo: resumos.reduce((total, item) => total + item.consumos_sem_custo, 0),
+    apropriacoes_manutencao: resumos.reduce((total, item) => total + item.apropriacoes_manutencao, 0),
+    apropriacoes_sem_manutencao: resumos.reduce((total, item) => total + item.apropriacoes_sem_manutencao, 0),
+    estoques: resumos,
+    componentes: resumos.flatMap((item) => item.componentes),
+  };
+}
+
 export const custosEfetivosEquipamentosRepo = {
   async calcularPorEstoque(
     projetoId: string,
@@ -355,36 +392,38 @@ export const custosEfetivosEquipamentosRepo = {
   ): Promise<ResumoCustoEfetivoEquipamentoAgregado> {
     validarPeriodo(periodo);
 
-    const estoques = await getDB().estoque_equipamentos
-      .where("projeto_id")
-      .equals(projetoId)
-      .filter((estoque) => estoque.equipamento_id === equipamentoId)
-      .toArray();
+    const db = getDB();
+    const [equipamento, estoques] = await Promise.all([
+      db.equipamentos.get(equipamentoId),
+      db.estoque_equipamentos
+        .where("projeto_id")
+        .equals(projetoId)
+        .filter((estoque) => estoque.equipamento_id === equipamentoId)
+        .toArray(),
+    ]);
+
+    if (!equipamento || equipamento.projeto_id !== projetoId) {
+      throw new Error("Equipamento não encontrado neste projeto.");
+    }
 
     if (estoques.length === 0) {
       throw new Error("O equipamento não possui registros físicos neste projeto.");
     }
 
+    const documentos = await db.documentos.where("projeto_id").equals(projetoId).toArray();
+
+    const dadosComuns = {
+      equipamento,
+      documentos,
+      documentosPorId: new Map(documentos.map((documento) => [documento.id, documento])),
+    };
     const resumos = await Promise.all(
-      estoques.map((estoque) => calcularEstoque(projetoId, estoque.id, periodo)),
+      estoques.map((estoque) =>
+        calcularEstoque(projetoId, estoque.id, periodo, { ...dadosComuns, estoque }),
+      ),
     );
 
-    return {
-      projeto_id: projetoId,
-      equipamento_id: equipamentoId,
-      periodo: { ...periodo },
-      custo_operacional: arredondar(resumos.reduce((total, item) => total + item.custo_operacional, 0)),
-      custo_manutencao: arredondar(resumos.reduce((total, item) => total + item.custo_manutencao, 0)),
-      custo_recorrente: arredondar(resumos.reduce((total, item) => total + item.custo_recorrente, 0)),
-      custo_total: arredondar(resumos.reduce((total, item) => total + item.custo_total, 0)),
-      quantidade_consumida: arredondar(resumos.reduce((total, item) => total + item.quantidade_consumida, 0)),
-      consumos_com_custo: resumos.reduce((total, item) => total + item.consumos_com_custo, 0),
-      consumos_sem_custo: resumos.reduce((total, item) => total + item.consumos_sem_custo, 0),
-      apropriacoes_manutencao: resumos.reduce((total, item) => total + item.apropriacoes_manutencao, 0),
-      apropriacoes_sem_manutencao: resumos.reduce((total, item) => total + item.apropriacoes_sem_manutencao, 0),
-      estoques: resumos,
-      componentes: resumos.flatMap((item) => item.componentes),
-    };
+    return agregarResumos(projetoId, equipamentoId, periodo, resumos);
   },
 
   async calcularPorProjeto(
@@ -393,25 +432,37 @@ export const custosEfetivosEquipamentosRepo = {
   ): Promise<ResumoCustoEfetivoEquipamentoAgregado[]> {
     validarPeriodo(periodo);
 
-    const equipamentos = await getDB().equipamentos
-      .where("projeto_id")
-      .equals(projetoId)
-      .toArray();
+    const db = getDB();
+    const [equipamentos, estoques, documentos] = await Promise.all([
+      db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
+      db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
+      db.documentos.where("projeto_id").equals(projetoId).toArray(),
+    ]);
+    const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
+    const estoquesPorEquipamento = new Map<string, EstoqueEquipamento[]>();
+    for (const estoque of estoques) {
+      const lista = estoquesPorEquipamento.get(estoque.equipamento_id) ?? [];
+      lista.push(estoque);
+      estoquesPorEquipamento.set(estoque.equipamento_id, lista);
+    }
 
+    const documentosPorId = new Map(documentos.map((documento) => [documento.id, documento]));
     const resultados: ResumoCustoEfetivoEquipamentoAgregado[] = [];
-
     for (const equipamento of equipamentos) {
-      const estoques = await getDB().estoque_equipamentos
-        .where("projeto_id")
-        .equals(projetoId)
-        .filter((estoque) => estoque.equipamento_id === equipamento.id)
-        .count();
+      const estoquesEquipamento = estoquesPorEquipamento.get(equipamento.id) ?? [];
+      if (!estoquesEquipamento.length) continue;
 
-      if (estoques === 0) continue;
-
-      resultados.push(
-        await this.calcularPorEquipamento(projetoId, equipamento.id, periodo),
+      const resumos = await Promise.all(
+        estoquesEquipamento.map((estoque) =>
+          calcularEstoque(projetoId, estoque.id, periodo, {
+            equipamento,
+            estoque,
+            documentos,
+            documentosPorId,
+          }),
+        ),
       );
+      resultados.push(agregarResumos(projetoId, equipamento.id, periodo, resumos));
     }
 
     return resultados.sort((a, b) => b.custo_total - a.custo_total);

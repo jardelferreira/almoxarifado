@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   CircleDollarSign,
   Clock3,
+  ChevronLeft,
+  ChevronRight,
   GitCompareArrows,
   History,
   Loader2,
@@ -36,6 +38,8 @@ import { compararPrevistoReal } from "@/services/equipamentos/previsto-real-equi
 import type { PrevistoRealEquipamento, PrevistoRealResumo, SimulacaoCustoEquipamentoEntrada } from "@/types";
 
 type Busca = { perfil: string | undefined };
+
+const EQUIPAMENTOS_POR_PAGINA = 25;
 
 export const Route = createFileRoute("/app/previsto-real-equipamentos")({
   ssr: false,
@@ -84,6 +88,7 @@ function PrevistoRealEquipamentosPage() {
   const [carregandoPerfil, setCarregandoPerfil] = useState(false);
   const [comparando, setComparando] = useState(false);
   const [selecionado, setSelecionado] = useState<string | null>(null);
+  const [paginaEquipamentos, setPaginaEquipamentos] = useState(0);
 
   const configuracao = useLiveQuery(
     () => (projetoId ? configuracoesRepo.obter(projetoId) : undefined),
@@ -159,6 +164,7 @@ function PrevistoRealEquipamentosPage() {
       });
       setDados(comparacao);
       setSelecionado(comparacao.equipamentos[0]?.equipamento_id ?? null);
+      setPaginaEquipamentos(0);
       toast.success("Previsto x Real atualizado.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível calcular a comparação.");
@@ -166,6 +172,13 @@ function PrevistoRealEquipamentosPage() {
       setComparando(false);
     }
   }
+
+  const totalPaginasEquipamentos = Math.max(1, Math.ceil((dados?.equipamentos.length ?? 0) / EQUIPAMENTOS_POR_PAGINA));
+  const paginaEquipamentosSegura = Math.min(paginaEquipamentos, totalPaginasEquipamentos - 1);
+  const equipamentosVisiveis = (dados?.equipamentos ?? []).slice(
+    paginaEquipamentosSegura * EQUIPAMENTOS_POR_PAGINA,
+    (paginaEquipamentosSegura + 1) * EQUIPAMENTOS_POR_PAGINA,
+  );
 
   if (!projetoId) {
     return <EmptyPage icon={GitCompareArrows} title="Selecione um projeto" description="A comparação usa o histórico real do projeto ativo e os parâmetros financeiros do perfil escolhido." />;
@@ -334,7 +347,7 @@ function PrevistoRealEquipamentosPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {dados.equipamentos.map((item) => {
+                      {equipamentosVisiveis.map((item) => {
                         const principal = item.causas[0];
                         const classe = sinal(item.total.diferenca);
                         return (
@@ -357,6 +370,20 @@ function PrevistoRealEquipamentosPage() {
                     </tbody>
                   </table>
                 </div>
+                {dados.equipamentos.length > 0 && (
+                  <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                    <span>Mostrando {paginaEquipamentosSegura * EQUIPAMENTOS_POR_PAGINA + 1}–{Math.min((paginaEquipamentosSegura + 1) * EQUIPAMENTOS_POR_PAGINA, dados.equipamentos.length)} de {dados.equipamentos.length} equipamentos</span>
+                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                      <span>Página {paginaEquipamentosSegura + 1} de {totalPaginasEquipamentos}</span>
+                      <Button type="button" size="sm" variant="outline" className="h-8" disabled={paginaEquipamentosSegura === 0} onClick={() => setPaginaEquipamentos((atual) => Math.max(0, atual - 1))}>
+                        <ChevronLeft className="mr-1 size-4" />Anterior
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" className="h-8" disabled={paginaEquipamentosSegura >= totalPaginasEquipamentos - 1} onClick={() => setPaginaEquipamentos((atual) => Math.min(totalPaginasEquipamentos - 1, atual + 1))}>
+                        Próxima<ChevronRight className="ml-1 size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </section>

@@ -26,6 +26,28 @@ import type {
  */
 const arredondar = (valor: number): number => Number(valor.toFixed(6));
 
+function calcularSaldoMovimentacoes(
+  movimentacoes: Movimentacao[],
+  produtoId: string,
+  equipeId: string,
+  excluirMovimentacaoId?: string,
+): number {
+  return movimentacoes
+    .filter((item) =>
+      item.produto_id === produtoId &&
+      item.equipe_id === equipeId &&
+      item.id !== excluirMovimentacaoId,
+    )
+    .reduce((saldo, item) => {
+      if (item.tipo === "ENTRADA" || item.tipo === "DEVOLUCAO") return saldo + item.quantidade;
+      if (item.tipo === "SAIDA") return saldo - item.quantidade;
+      if (item.tipo === "AJUSTE" || item.tipo === "TRANSFERENCIA") {
+        return saldo + (item.sinal ?? 1) * item.quantidade;
+      }
+      return saldo;
+    }, 0);
+}
+
 type ProjetoEntity =
   | Empresa
   | Funcionario
@@ -539,8 +561,8 @@ export const repo = {
       }
 
       const devolvido = await db.movimentacoes
-        .where("projeto_id")
-        .equals(m.projeto_id)
+        .where("[projeto_id+produto_id+equipe_id]")
+        .equals([m.projeto_id, m.produto_id, m.equipe_id])
         .filter(
           (item) =>
             item.tipo === "DEVOLUCAO" &&
@@ -556,18 +578,11 @@ export const repo = {
 
     if (m.tipo === "SAIDA" || m.tipo === "TRANSFERENCIA" || (m.tipo === "AJUSTE" && (m.sinal ?? 1) < 0)) {
       const movimentacoes = await db.movimentacoes
-        .where("projeto_id")
-        .equals(m.projeto_id)
+        .where("[projeto_id+produto_id+equipe_id]")
+        .equals([m.projeto_id, m.produto_id, m.equipe_id])
         .toArray();
 
-      const saldoAtual = movimentacoes
-        .filter((item) => item.produto_id === m.produto_id && item.equipe_id === m.equipe_id)
-        .reduce((saldo, item) => {
-          if (item.tipo === "ENTRADA" || item.tipo === "DEVOLUCAO") return saldo + item.quantidade;
-          if (item.tipo === "SAIDA") return saldo - item.quantidade;
-          if (item.tipo === "AJUSTE" || item.tipo === "TRANSFERENCIA") return saldo + (item.sinal ?? 1) * item.quantidade;
-          return saldo;
-        }, 0);
+      const saldoAtual = calcularSaldoMovimentacoes(movimentacoes, m.produto_id, m.equipe_id, m.id);
 
       const saldoResultante = arredondar(saldoAtual + (m.tipo === "AJUSTE" ? (m.sinal ?? 1) * m.quantidade : -m.quantidade));
       if (saldoResultante < 0 && !configuracao.estoque.permitir_estoque_negativo) {
@@ -620,6 +635,44 @@ export const repo = {
       "rw",
       [db.movimentacoes, db.consumos_equipamentos],
       async () => {
+        // Revalidar saldo dentro da transação evita que duas gravações
+        // concorrentes consumam a mesma disponibilidade observada na tela.
+        if (base.tipo === "SAIDA" || base.tipo === "TRANSFERENCIA" || (base.tipo === "AJUSTE" && (base.sinal ?? 1) < 0)) {
+          const movimentacoesAtuais = await db.movimentacoes
+            .where("[projeto_id+produto_id+equipe_id]")
+            .equals([base.projeto_id, base.produto_id, base.equipe_id])
+            .toArray();
+          const saldoAtual = calcularSaldoMovimentacoes(
+            movimentacoesAtuais,
+            base.produto_id,
+            base.equipe_id,
+            base.id,
+          );
+          const saldoResultante = arredondar(
+            saldoAtual + (base.tipo === "AJUSTE" ? (base.sinal ?? 1) * base.quantidade : -base.quantidade),
+          );
+          if (saldoResultante < 0 && !configuracao.estoque.permitir_estoque_negativo) {
+            throw new Error(`Quantidade insuficiente na equipe "${equipe.nome}". Disponível: ${saldoAtual}.`);
+          }
+        }
+
+        if (base.tipo === "DEVOLUCAO" && base.movimentacao_origem_id) {
+          const movimentacoesAtuais = await db.movimentacoes
+            .where("[projeto_id+produto_id+equipe_id]")
+            .equals([base.projeto_id, base.produto_id, base.equipe_id])
+            .toArray();
+          const origem = movimentacoesAtuais.find((item) => item.id === base.movimentacao_origem_id);
+          if (!origem || origem.tipo !== "SAIDA" || origem.produto_id !== base.produto_id || origem.equipe_id !== base.equipe_id) {
+            throw new Error("A saída de origem da devolução não é mais compatível com esta movimentação.");
+          }
+          const totalDevolvido = movimentacoesAtuais
+            .filter((item) => item.tipo === "DEVOLUCAO" && item.movimentacao_origem_id === origem.id && item.id !== base.id)
+            .reduce((total, item) => total + item.quantidade, 0);
+          if (arredondar(totalDevolvido + base.quantidade) > arredondar(origem.quantidade)) {
+            throw new Error("A quantidade devolvida excede o saldo disponível da saída de origem.");
+          }
+        }
+
         // Reescrever uma devolução existente: primeiro desfaz o efeito antigo.
         if (existente?.tipo === "DEVOLUCAO") {
           await restaurarConsumoDaDevolucao(existente);
@@ -693,15 +746,11 @@ export const repo = {
       throw new Error("A equipe de destino não pertence ao projeto ou está inativa.");
     }
 
-    const movimentacoes = await db.movimentacoes.where("projeto_id").equals(projetoId).toArray();
-    const saldoOrigem = movimentacoes
-      .filter((item) => item.produto_id === produtoId && item.equipe_id === equipeOrigemId)
-      .reduce((saldo, item) => {
-        if (item.tipo === "ENTRADA" || item.tipo === "DEVOLUCAO") return saldo + item.quantidade;
-        if (item.tipo === "SAIDA") return saldo - item.quantidade;
-        if (item.tipo === "AJUSTE" || item.tipo === "TRANSFERENCIA") return saldo + (item.sinal ?? 1) * item.quantidade;
-        return saldo;
-      }, 0);
+    const movimentacoes = await db.movimentacoes
+      .where("[projeto_id+produto_id+equipe_id]")
+      .equals([projetoId, produtoId, equipeOrigemId])
+      .toArray();
+    const saldoOrigem = calcularSaldoMovimentacoes(movimentacoes, produtoId, equipeOrigemId);
 
     if (arredondar(saldoOrigem - quantidade) < 0 && !configuracao.estoque.permitir_estoque_negativo) {
       throw new Error(`Quantidade insuficiente na equipe de origem "${equipeOrigem.nome}". Disponível: ${saldoOrigem}.`);
@@ -755,6 +804,23 @@ export const repo = {
     };
 
     await db.transaction("rw", db.movimentacoes, async () => {
+      // Recalcular a disponibilidade no mesmo escopo atômico da transferência.
+      // A primeira leitura serve para feedback rápido; esta leitura serializada
+      // impede que duas transferências concorrentes consumam o mesmo saldo.
+      if (!configuracao.estoque.permitir_estoque_negativo) {
+        const movimentacoesAtuais = await db.movimentacoes
+          .where("[projeto_id+produto_id+equipe_id]")
+          .equals([projetoId, produtoId, equipeOrigemId])
+          .toArray();
+        const saldoAtual = calcularSaldoMovimentacoes(
+          movimentacoesAtuais,
+          produtoId,
+          equipeOrigemId,
+        );
+        if (arredondar(saldoAtual - quantidade) < 0) {
+          throw new Error(`Quantidade insuficiente na equipe de origem "${equipeOrigem.nome}". Disponível: ${saldoAtual}.`);
+        }
+      }
       await db.movimentacoes.bulkPut([origem, destino]);
     });
 

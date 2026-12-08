@@ -29,9 +29,25 @@ function evento(tipo: "ENCERRADO" | "CANCELADO", detalhe: string) {
   return { id: uid(), tipo, em: new Date().toISOString(), detalhe } as const;
 }
 
-async function obterSaldosAtuais(projetoId: string) {
+async function obterMovimentacoesDosItens(
+  projetoId: string,
+  itens: InventarioItem[],
+): Promise<Movimentacao[]> {
   const db = getDB();
-  const movimentacoes = await db.movimentacoes.where("projeto_id").equals(projetoId).toArray();
+  const chaves = new Map<string, [string, string, string]>();
+  for (const item of itens) {
+    if (!item.equipe_id) continue;
+    const chave = JSON.stringify([item.produto_id, item.equipe_id]);
+    chaves.set(chave, [projetoId, item.produto_id, item.equipe_id]);
+  }
+  if (chaves.size === 0) return [];
+  return db.movimentacoes
+    .where("[projeto_id+produto_id+equipe_id]")
+    .anyOf([...chaves.values()])
+    .toArray();
+}
+
+function obterSaldosAtuais(movimentacoes: Movimentacao[]) {
   const saldos = new Map<string, number>();
 
   for (const movimento of movimentacoes) {
@@ -42,8 +58,13 @@ async function obterSaldosAtuais(projetoId: string) {
   return saldos;
 }
 
-async function montarInferencia(projetoId: string, itens: InventarioItem[]) {
-  const saldosAtuais = await obterSaldosAtuais(projetoId);
+async function montarInferencia(
+  projetoId: string,
+  itens: InventarioItem[],
+  movimentacoesInformadas?: Movimentacao[],
+) {
+  const movimentacoes = movimentacoesInformadas ?? await obterMovimentacoesDosItens(projetoId, itens);
+  const saldosAtuais = obterSaldosAtuais(movimentacoes);
 
   return itens
     .filter((item) => item.quantidade_contada != null)
@@ -74,13 +95,13 @@ async function gerarAjustes(
   itens: InventarioItem[],
 ) {
   const db = getDB();
-  const existentes = await db.movimentacoes.where("projeto_id").equals(projetoId).toArray();
+  const movimentacoes = await obterMovimentacoesDosItens(projetoId, itens);
   const marcador = `Ajuste gerado pelo inventário ${inventarioId}.`;
-  if (existentes.some((movimento) => movimento.observacao === marcador)) {
+  if (movimentacoes.some((movimento) => movimento.observacao === marcador)) {
     return { ajustesGerados: 0, jaAplicado: true };
   }
 
-  const inferencias = await montarInferencia(projetoId, itens);
+  const inferencias = await montarInferencia(projetoId, itens, movimentacoes);
   const diferencas = inferencias.filter((item) => Math.abs(item.diferenca) > Number.EPSILON);
   if (!diferencas.length) return { ajustesGerados: 0, jaAplicado: false };
 
@@ -129,9 +150,9 @@ export const inventarioService = {
     }
 
     const marcador = `Ajuste gerado pelo inventário ${inventarioId}.`;
-    const movimentacoes = await db.movimentacoes.where("projeto_id").equals(inventario.projeto_id).toArray();
+    const movimentacoes = await obterMovimentacoesDosItens(inventario.projeto_id, itens);
     const jaAplicado = movimentacoes.some((movimento) => movimento.observacao === marcador);
-    const inferencias = await montarInferencia(inventario.projeto_id, itens);
+    const inferencias = await montarInferencia(inventario.projeto_id, itens, movimentacoes);
 
     return {
       inventarioId,

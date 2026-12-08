@@ -320,7 +320,7 @@ function VigiaOperacionalPage() {
         limiteAlertas: 24,
       },
     );
-  }, [dados, configuracao, periodo.de, periodo.ate]);
+  }, [dados, configuracao, periodo]);
 
   const gruposAlertas = useMemo(
     () =>

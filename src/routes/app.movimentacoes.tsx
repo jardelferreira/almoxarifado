@@ -165,37 +165,19 @@ function criadoEmDaMovimentacao(movimentacao: Movimentacao): string | undefined 
   return movimentacao.criado_em;
 }
 
-function saldoAnteriorDaMovimentacao(
-  movimentacoes: Movimentacao[],
-  selecionada: Movimentacao,
-) {
-  const anteriores = movimentacoes
-    .filter(
-      (movimentacao) =>
-        movimentacao.projeto_id === selecionada.projeto_id &&
-        movimentacao.produto_id === selecionada.produto_id &&
-        movimentacao.equipe_id === selecionada.equipe_id,
-    )
-    .sort((a, b) => {
-      // Ordem: instante da movimentação (data + hora quando houver) e, no
-      // empate, o instante de criação do registro. `id` é UUID aleatório e só
-      // entra como último recurso (por isso não pode ser o desempate real).
-      const data = a.data.localeCompare(b.data);
-      if (data !== 0) return data;
-      const criacao = (criadoEmDaMovimentacao(a) ?? "").localeCompare(
-        criadoEmDaMovimentacao(b) ?? "",
+function indexarDevolucoes(movimentacoes: Movimentacao[]) {
+  const devolucoesPorSaida = new Map<string, number>();
+
+  for (const movimentacao of movimentacoes) {
+    if (movimentacao.tipo === "DEVOLUCAO" && movimentacao.movimentacao_origem_id) {
+      devolucoesPorSaida.set(
+        movimentacao.movimentacao_origem_id,
+        (devolucoesPorSaida.get(movimentacao.movimentacao_origem_id) ?? 0) + movimentacao.quantidade,
       );
-      return criacao !== 0 ? criacao : a.id.localeCompare(b.id);
-    });
-
-  let saldo = 0;
-
-  for (const movimentacao of anteriores) {
-    if (movimentacao.id === selecionada.id) return saldo;
-    saldo += efeitoMovimentacao(movimentacao);
+    }
   }
 
-  return saldo;
+  return devolucoesPorSaida;
 }
 
 function escaparHtml(valor: unknown) {
@@ -343,71 +325,102 @@ function MovimentacoesPage() {
     [],
   );
 
+  const produtosParaNomes = dados?.produtos;
+  const unidadesParaNomes = dados?.unidades;
+  const funcionariosParaNomes = dados?.funcionarios;
+  const empresasParaNomes = dados?.empresas;
+  const locaisParaNomes = dados?.locais;
+  const equipesParaNomes = dados?.equipes;
   const nomeMap = useMemo(() => {
-    if (!dados) return null;
+    if (
+      !produtosParaNomes || !unidadesParaNomes || !funcionariosParaNomes
+      || !empresasParaNomes || !locaisParaNomes || !equipesParaNomes
+    ) return null;
 
     return {
-      produto: new Map(dados.produtos.map((p) => [p.id, p])),
-      unidade: new Map(dados.unidades.map((u) => [u.id, u])),
-      func: new Map(dados.funcionarios.map((f) => [f.id, f.nome])),
-      empresa: new Map(dados.empresas.map((e) => [e.id, e.nome])),
-      local: new Map(dados.locais.map((l) => [l.id, l.nome])),
-      equipe: new Map(dados.equipes.map((e) => [e.id, e.nome])),
+      produto: new Map(produtosParaNomes.map((p) => [p.id, p])),
+      unidade: new Map(unidadesParaNomes.map((u) => [u.id, u])),
+      func: new Map(funcionariosParaNomes.map((f) => [f.id, f.nome])),
+      empresa: new Map(empresasParaNomes.map((e) => [e.id, e.nome])),
+      local: new Map(locaisParaNomes.map((l) => [l.id, l.nome])),
+      equipe: new Map(equipesParaNomes.map((e) => [e.id, e.nome])),
     };
-  }, [dados]);
+  }, [
+    produtosParaNomes,
+    unidadesParaNomes,
+    funcionariosParaNomes,
+    empresasParaNomes,
+    locaisParaNomes,
+    equipesParaNomes,
+  ]);
+
+  const devolucoesPorSaida = useMemo(
+    () => indexarDevolucoes(dados?.movimentacoes ?? []),
+    [dados?.movimentacoes],
+  );
+
+  const movimentacoesPreparadas = useMemo(
+    () => (dados?.movimentacoes ?? []).map((movimentacao) => ({
+      movimentacao,
+      dataFiltro: dataParaFiltro(movimentacao.data),
+    })),
+    [dados?.movimentacoes],
+  );
+  const buscaAtiva = q.trim().length > 0;
+  const indiceBuscaMovimentacoes = useMemo(() => {
+    if (!buscaAtiva || !nomeMap) return null;
+    const indice = new Map<string, string>();
+    for (const { movimentacao } of movimentacoesPreparadas) {
+      const produto = nomeMap.produto.get(movimentacao.produto_id);
+      const texto = [
+        produto?.nome,
+        produto?.codigo,
+        produto?.marca,
+        produto?.modelo,
+        nomeMap.func.get(movimentacao.funcionario_id ?? ""),
+        nomeMap.func.get(movimentacao.encarregado_id ?? ""),
+        nomeMap.empresa.get(movimentacao.empresa_id ?? ""),
+        nomeMap.local.get(movimentacao.local_id ?? ""),
+        nomeMap.equipe.get(movimentacao.equipe_id),
+        movimentacao.observacao,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase("pt-BR");
+      indice.set(movimentacao.id, texto);
+    }
+    return indice;
+  }, [buscaAtiva, movimentacoesPreparadas, nomeMap]);
 
   const filtradas = useMemo(() => {
-    if (!dados || !nomeMap) return [];
+    if (!nomeMap) return [];
 
     const termo = q.trim().toLocaleLowerCase("pt-BR");
 
-    return dados.movimentacoes.filter((movimentacao) => {
-      if (tipo && movimentacao.tipo !== tipo) return false;
-      if (produtoId && movimentacao.produto_id !== produtoId) return false;
-      if (
-        funcionarioId &&
-        movimentacao.funcionario_id !== funcionarioId
-      ) {
-        return false;
-      }
-      if (empresaId && movimentacao.empresa_id !== empresaId) {
-        return false;
-      }
-      if (localId && movimentacao.local_id !== localId) return false;
-      if (equipeId && movimentacao.equipe_id !== equipeId) return false;
+    return movimentacoesPreparadas
+      .filter(({ movimentacao, dataFiltro }) => {
+        if (tipo && movimentacao.tipo !== tipo) return false;
+        if (produtoId && movimentacao.produto_id !== produtoId) return false;
+        if (funcionarioId && movimentacao.funcionario_id !== funcionarioId) return false;
+        if (empresaId && movimentacao.empresa_id !== empresaId) return false;
+        if (localId && movimentacao.local_id !== localId) return false;
+        if (equipeId && movimentacao.equipe_id !== equipeId) return false;
 
-      const dataMovimentacao = dataParaFiltro(movimentacao.data);
+        if (de && dataFiltro < de) return false;
+        if (ate && dataFiltro > ate) return false;
 
-      if (de && dataMovimentacao < de) return false;
-      if (ate && dataMovimentacao > ate) return false;
+        if (termo) {
+          const alvo = indiceBuscaMovimentacoes?.get(movimentacao.id) ?? "";
+          if (!alvo.includes(termo)) return false;
+        }
 
-      if (termo) {
-        const produto = nomeMap.produto.get(movimentacao.produto_id);
-
-        const alvo = [
-          produto?.nome,
-          produto?.codigo,
-          produto?.marca,
-          produto?.modelo,
-          nomeMap.func.get(movimentacao.funcionario_id ?? ""),
-          nomeMap.func.get(movimentacao.encarregado_id ?? ""),
-          nomeMap.empresa.get(movimentacao.empresa_id ?? ""),
-          nomeMap.local.get(movimentacao.local_id ?? ""),
-          nomeMap.equipe.get(movimentacao.equipe_id),
-          movimentacao.observacao,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLocaleLowerCase("pt-BR");
-
-        if (!alvo.includes(termo)) return false;
-      }
-
-      return true;
-    });
+        return true;
+      })
+      .map(({ movimentacao }) => movimentacao);
   }, [
-    dados,
     nomeMap,
+    movimentacoesPreparadas,
+    indiceBuscaMovimentacoes,
     tipo,
     produtoId,
     funcionarioId,
@@ -452,6 +465,32 @@ function MovimentacoesPage() {
     return mapa;
   }, [equipamentosContexto]);
 
+  const movimentacoesParaDetalhe = dados?.movimentacoes;
+  const saldoAnteriorDetalhe = useMemo(() => {
+    if (!detalhe || !movimentacoesParaDetalhe) return 0;
+    const grupo = movimentacoesParaDetalhe
+      .filter((movimentacao) =>
+        movimentacao.projeto_id === detalhe.projeto_id
+        && movimentacao.produto_id === detalhe.produto_id
+        && movimentacao.equipe_id === detalhe.equipe_id,
+      )
+      .sort((a, b) => {
+        const data = a.data.localeCompare(b.data);
+        if (data !== 0) return data;
+        const criacao = (criadoEmDaMovimentacao(a) ?? "").localeCompare(
+          criadoEmDaMovimentacao(b) ?? "",
+        );
+        return criacao !== 0 ? criacao : a.id.localeCompare(b.id);
+      });
+
+    let saldo = 0;
+    for (const movimentacao of grupo) {
+      if (movimentacao.id === detalhe.id) return saldo;
+      saldo += efeitoMovimentacao(movimentacao);
+    }
+    return 0;
+  }, [movimentacoesParaDetalhe, detalhe]);
+
   const quantidadeConsumidaPorEquipamento = useMemo(
     () =>
       arredondarQuantidade(
@@ -465,16 +504,8 @@ function MovimentacoesPage() {
 
   const quantidadeDevolvidaDetalhe = useMemo(() => {
     if (!dados || detalhe?.tipo !== "SAIDA") return 0;
-    return arredondarQuantidade(
-      dados.movimentacoes
-        .filter(
-          (item) =>
-            item.tipo === "DEVOLUCAO" &&
-            item.movimentacao_origem_id === detalhe.id,
-        )
-        .reduce((total, item) => total + item.quantidade, 0),
-    );
-  }, [dados, detalhe]);
+    return arredondarQuantidade(devolucoesPorSaida.get(detalhe.id) ?? 0);
+  }, [dados, detalhe, devolucoesPorSaida]);
 
   // Teto do rateio = saída − devoluções (o devolvido não é consumo).
   const quantidadeLiquidaDetalhe =
@@ -495,7 +526,7 @@ function MovimentacoesPage() {
         )
       : 0;
 
-  const linhas = useMemo(() => {
+  const prepararLinhasExportacao = () => {
     if (!dados || !nomeMap) return [];
 
     return filtradas.map((movimentacao) => {
@@ -521,9 +552,10 @@ function MovimentacoesPage() {
         observacao: movimentacao.observacao ?? "",
       };
     });
-  }, [dados, nomeMap, filtradas]);
+  };
 
   const exportarExcel = async () => {
+    const linhas = prepararLinhasExportacao();
     const XLSX = await import("xlsx");
     const ws = XLSX.utils.json_to_sheet(
       linhas.map((linha) => ({
@@ -566,6 +598,7 @@ function MovimentacoesPage() {
   };
 
   const imprimir = () => {
+    const linhas = prepararLinhasExportacao();
     abrirImpressao(
       "Relatório de movimentações",
       `
@@ -901,7 +934,7 @@ function MovimentacoesPage() {
             variant="outline"
             size="sm"
             onClick={exportarExcel}
-            disabled={linhas.length === 0}
+            disabled={filtradas.length === 0}
           >
             <FileSpreadsheet className="mr-2 size-4" />
             Excel
@@ -909,7 +942,7 @@ function MovimentacoesPage() {
           <Button
             size="sm"
             onClick={imprimir}
-            disabled={linhas.length === 0}
+            disabled={filtradas.length === 0}
           >
             <Printer className="mr-2 size-4" />
             Imprimir / PDF
@@ -1264,10 +1297,7 @@ function MovimentacoesPage() {
             const quantidadeAssinada = `${efeito < 0 ? "−" : "+"}${num(
               Math.abs(efeito),
             )}`;
-            const saldoAnterior = saldoAnteriorDaMovimentacao(
-              dados.movimentacoes,
-              detalhe,
-            );
+            const saldoAnterior = saldoAnteriorDetalhe;
             const saldoPosterior = saldoAnterior + efeito;
 
             return (

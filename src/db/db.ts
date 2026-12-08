@@ -294,6 +294,13 @@ export class AlmoxarifadoDB extends Dexie {
         }));
       if (legados.length) await transacao.table("biometrias_faciais").bulkPut(legados);
     });
+
+    // Índice composto para consultar somente o histórico que forma o saldo
+    // daquele produto/equipe, inclusive nas revalidações transacionais.
+    this.version(27).stores({
+      movimentacoes:
+        "id, projeto_id, data, tipo, produto_id, funcionario_id, encarregado_id, empresa_id, local_id, equipe_id, documento_id, documento_item_id, [projeto_id+produto_id+equipe_id]",
+    });
   }
 }
 

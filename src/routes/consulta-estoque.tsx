@@ -1,7 +1,9 @@
 import { createFileRoute, useSearch } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
   FileDown,
   FileSpreadsheet,
   Filter,
@@ -30,12 +32,16 @@ export const Route = createFileRoute("/consulta-estoque")({
   component: ConsultaEstoquePage,
 });
 
+const ITENS_INICIAIS_POR_PAGINA = 25;
+
 function ConsultaEstoquePage() {
   const { projeto, acesso } = useSearch({ from: "/consulta-estoque" });
   const [dados, setDados] = useState<PainelEstoqueDados | null>(null);
   const [busca, setBusca] = useState("");
   const [equipe, setEquipe] = useState("TODAS");
   const [status, setStatus] = useState("TODOS");
+  const [pagina, setPagina] = useState(0);
+  const [itensPorPagina, setItensPorPagina] = useState(ITENS_INICIAIS_POR_PAGINA);
   const [carregando, setCarregando] = useState(false);
 
   const carregar = async () => {
@@ -74,10 +80,20 @@ function ConsultaEstoquePage() {
       );
     });
   }, [busca, dados, equipe, status]);
+  const totalPaginas = Math.max(1, Math.ceil(itens.length / itensPorPagina));
+  const paginaAtual = Math.min(pagina, totalPaginas - 1);
+  const itensVisiveis = useMemo(() => {
+    const inicio = paginaAtual * itensPorPagina;
+    return itens.slice(inicio, inicio + itensPorPagina);
+  }, [itens, itensPorPagina, paginaAtual]);
+
+  useEffect(() => {
+    setPagina(0);
+  }, [busca, equipe, status, itensPorPagina]);
 
   const exportarExcel = async () => {
     if (!dados) return;
-    const XLSXStyle = await import("xlsx-js-style");
+    const XLSXStyle = await import("xlsx");
     const linhas = itens.map((item) => ({
       Produto: item.produto,
       Código: item.codigo ?? "",
@@ -100,33 +116,7 @@ function ConsultaEstoquePage() {
       { wch: 18 },
     ];
     planilha["!autofilter"] = { ref: planilha["!ref"] ?? "A1" };
-    const intervalo = XLSXStyle.utils.decode_range(planilha["!ref"] ?? "A1:H1");
-    for (let coluna = intervalo.s.c; coluna <= intervalo.e.c; coluna += 1) {
-      const celula = planilha[XLSXStyle.utils.encode_cell({ r: 0, c: coluna })];
-      if (celula) {
-        celula.s = {
-          fill: { fgColor: { rgb: "17324D" } },
-          font: { bold: true, color: { rgb: "FFFFFF" } },
-          alignment: { horizontal: "center", vertical: "center" },
-          border: { bottom: { style: "medium", color: { rgb: "F59E0B" } } },
-        };
-      }
-    }
-    for (let linha = 1; linha <= intervalo.e.r; linha += 1) {
-      const situacao = planilha[XLSXStyle.utils.encode_cell({ r: linha, c: 7 })];
-      if (situacao) {
-        const disponivel = situacao.v === "Disponível";
-        const baixo = situacao.v === "Abaixo do mínimo";
-        situacao.s = {
-          fill: { fgColor: { rgb: disponivel ? "E8F5EE" : baixo ? "FFF4D6" : "FDE8E8" } },
-          font: { bold: true, color: { rgb: disponivel ? "146C43" : baixo ? "8A5A00" : "A61B29" } },
-        };
-      }
-      for (let coluna = 0; coluna <= intervalo.e.c; coluna += 1) {
-        const celula = planilha[XLSXStyle.utils.encode_cell({ r: linha, c: coluna })];
-        if (celula && !celula.s) celula.s = { alignment: { vertical: "center" } };
-      }
-    }
+    planilha["!autofilter"] = { ref: planilha["!ref"] ?? "A1" };
     const pasta = XLSXStyle.utils.book_new();
     XLSXStyle.utils.book_append_sheet(pasta, planilha, "Estoque");
     XLSXStyle.writeFile(pasta, `consulta-estoque-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -486,7 +476,7 @@ function ConsultaEstoquePage() {
           </CardContent>
         </Card>
         <div className="space-y-3">
-          {itens.map((item) => (
+          {itensVisiveis.map((item) => (
             <EstoqueCard key={`${item.produtoId}-${item.equipe}`} item={item} />
           ))}
           {!itens.length && (
@@ -497,6 +487,28 @@ function ConsultaEstoquePage() {
             </Card>
           )}
         </div>
+        {itens.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>Mostrando {paginaAtual * itensPorPagina + 1}–{Math.min((paginaAtual + 1) * itensPorPagina, itens.length)} de {itens.length} posições</span>
+              <label className="flex items-center gap-2">
+                <span>Por página</span>
+                <select aria-label="Posições de estoque por página" className="h-8 rounded-md border border-input bg-background px-2 text-foreground" value={itensPorPagina} onChange={(event) => setItensPorPagina(Number(event.target.value))}>
+                  {[10, 25, 50, 100].map((quantidade) => <option key={quantidade} value={quantidade}>{quantidade}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-2 sm:justify-end">
+              <span>Página {paginaAtual + 1} de {totalPaginas}</span>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual === 0} onClick={() => setPagina((atual) => Math.max(0, atual - 1))}>
+                <ChevronLeft className="mr-1 size-4" />Anterior
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPagina((atual) => Math.min(totalPaginas - 1, atual + 1))}>
+                Próxima<ChevronRight className="ml-1 size-4" />
+              </Button>
+            </div>
+          </div>
+        )}
         <p className="flex items-center justify-center gap-2 px-2 text-center text-xs leading-5 text-muted-foreground">
           <ShieldCheck className="size-4 shrink-0" /> Consulta somente leitura. Os dados são
           publicados pelo almoxarifado.

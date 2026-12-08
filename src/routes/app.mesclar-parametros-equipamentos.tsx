@@ -24,6 +24,8 @@ import { listarPerfis } from "@/services/equipamentos/perfis-parametros-custos-r
 import { analisarMesclagem, gerarPerfilMesclado } from "@/services/equipamentos/mesclagem-parametros-custos";
 import type { AnaliseMesclagemParametros, PerfilParametroCusto } from "@/types";
 
+const PERFIS_VAZIOS: PerfilParametroCusto[] = [];
+
 export const Route = createFileRoute("/app/mesclar-parametros-equipamentos")({
   ssr: false,
   head: () => ({
@@ -60,7 +62,7 @@ function MesclarParametrosEquipamentosPage() {
   const perfis = useLiveQuery(
     () => (projetoId ? listarPerfis(projetoId) : []),
     [projetoId],
-  ) ?? [];
+  ) ?? PERFIS_VAZIOS;
 
   const escolhidos = useMemo(
     () => perfis.filter((perfil) => selecionados.includes(perfil.id)),

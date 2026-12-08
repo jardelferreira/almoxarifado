@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Box,
   Check,
@@ -22,6 +22,8 @@ import {
   Search,
   Trash2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   DollarSign,
   FileText,
   FileSpreadsheet,
@@ -291,6 +293,8 @@ function escaparHtmlEquipamentos(valor: unknown): string {
 }
 
 function EquipamentosPage() {
+  const [paginaCatalogo, setPaginaCatalogo] = useState(0);
+  const [itensPorPagina, setItensPorPagina] = useState(25);
   const [projetoId] = useProjetoAtivoId();
   const configuracao = useLiveQuery(
     () => (projetoId ? configuracoesRepo.obter(projetoId) : undefined),
@@ -350,7 +354,7 @@ function EquipamentosPage() {
   const [apropriacaoDocumentosItens, setApropriacaoDocumentosItens] = useState<DocumentoItem[]>([]);
   const [valorApropriacao, setValorApropriacao] = useState("");
 
-  async function carregar() {
+  const carregar = useCallback(async () => {
     if (!projetoId) return;
     const db = getDB();
     const [
@@ -358,6 +362,7 @@ function EquipamentosPage() {
       estoquesData,
       movimentacoesData,
       manutencoesData,
+      documentosManutencoesData,
       categoriasData,
       empresasData,
       equipesData,
@@ -369,6 +374,9 @@ function EquipamentosPage() {
       db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
       manutencoesEquipamentosRepo.listar(projetoId),
+      documentosEquipamentosAtivo
+        ? financeiroDocumentosEquipamentosRepo.listarDocumentosDasManutencoesDoProjeto(projetoId)
+        : Promise.resolve([] as ManutencaoDocumento[]),
       categoriasEquipamentosRepo.listar(projetoId),
       db.empresas.where("projeto_id").equals(projetoId).filter((e) => e.ativo).toArray(),
       db.equipes.where("projeto_id").equals(projetoId).filter((e) => e.ativo).toArray(),
@@ -395,20 +403,16 @@ function EquipamentosPage() {
     setDocumentos(documentosData);
     setApropriacoesFinanceiras(apropriacoesData);
 
-    if (documentosEquipamentosAtivo) {
-      const pares = await Promise.all(
-        manutencoesData.map(async (manutencao) => [
-          manutencao.id,
-          await financeiroDocumentosEquipamentosRepo.listarDocumentosDaManutencao(projetoId, manutencao.id),
-        ] as const),
-      );
-      setManutencaoDocumentos(new Map(pares));
-    } else {
-      setManutencaoDocumentos(new Map());
+    const documentosPorManutencao = new Map<string, ManutencaoDocumento[]>();
+    for (const vinculo of documentosManutencoesData) {
+      const vinculos = documentosPorManutencao.get(vinculo.manutencao_id) ?? [];
+      vinculos.push(vinculo);
+      documentosPorManutencao.set(vinculo.manutencao_id, vinculos);
     }
-  }
+    setManutencaoDocumentos(documentosPorManutencao);
+  }, [projetoId, documentosEquipamentosAtivo, financeiroEquipamentosAtivo]);
 
-  useEffect(() => { void carregar(); }, [projetoId, documentosEquipamentosAtivo, financeiroEquipamentosAtivo, manutencaoEquipamentosAtivo]);
+  useEffect(() => { void carregar(); }, [carregar]);
 
   const categoriaPorId = useMemo(() => new Map(categorias.map((c) => [c.id, c.nome])), [categorias]);
   const empresaPorId = useMemo(() => new Map(empresas.map((e) => [e.id, e.nome])), [empresas]);
@@ -428,9 +432,61 @@ function EquipamentosPage() {
     );
   }, [equipamentos]);
   const equipePorId = useMemo(() => new Map(equipes.map((e) => [e.id, e.nome])), [equipes]);
+  const apropriadoPorManutencao = useMemo(() => {
+    const totais = new Map<string, number>();
+    for (const apropriacao of apropriacoesFinanceiras) {
+      if (!apropriacao.manutencao_id) continue;
+      totais.set(
+        apropriacao.manutencao_id,
+        (totais.get(apropriacao.manutencao_id) ?? 0) + apropriacao.valor,
+      );
+    }
+    return totais;
+  }, [apropriacoesFinanceiras]);
+  const textoBuscaEquipamentoPorId = useMemo(() => {
+    const textos = new Map<string, string>();
+    for (const equipamento of equipamentos) {
+      textos.set(
+        equipamento.id,
+        [
+          equipamento.nome,
+          equipamento.marca,
+          equipamento.modelo,
+          equipamento.descricao,
+          categoriaPorId.get(equipamento.categoria_id),
+        ].join(" ").toLowerCase(),
+      );
+    }
+    return textos;
+  }, [equipamentos, categoriaPorId]);
+  const textoBuscaEstoquePorId = useMemo(() => {
+    const textos = new Map<string, string>();
+    for (const estoque of estoques) {
+      textos.set(
+        estoque.id,
+        [
+          empresaPorId.get(estoque.empresa_id),
+          equipePorId.get(estoque.equipe_id ?? "") ?? "Projeto inteiro",
+          estoque.patrimonio,
+          estoque.identificacao,
+          estoque.serial,
+          estoque.vinculo,
+        ].join(" ").toLowerCase(),
+      );
+    }
+    return textos;
+  }, [estoques, empresaPorId, equipePorId]);
+  const termoBuscaEquipamentos = busca.trim().toLowerCase();
   const estoquePorEquipamento = useMemo(() => {
     const map = new Map<string, EstoqueEquipamento[]>();
-    for (const estoque of estoques) map.set(estoque.equipamento_id, [...(map.get(estoque.equipamento_id) ?? []), estoque]);
+    for (const estoque of estoques) {
+      let grupo = map.get(estoque.equipamento_id);
+      if (!grupo) {
+        grupo = [];
+        map.set(estoque.equipamento_id, grupo);
+      }
+      grupo.push(estoque);
+    }
     return map;
   }, [estoques]);
   type ResumoEstoque = {
@@ -609,19 +665,13 @@ function EquipamentosPage() {
   }, [estoques, resumoPorEstoque]);
 
   const estoquesFiltradosPorEquipamento = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
+    const termo = termoBuscaEquipamentos;
     const resultado = new Map<string, EstoqueEquipamentoUI[]>();
 
     for (const equipamento of equipamentos) {
       const registrosAtivos = (estoquePorEquipamento.get(equipamento.id) ?? [])
         .filter((item) => item.ativo !== false);
-      const textoEquipamento = [
-        equipamento.nome,
-        equipamento.marca,
-        equipamento.modelo,
-        equipamento.descricao,
-        categoriaPorId.get(equipamento.categoria_id),
-      ].join(" ").toLowerCase();
+      const textoEquipamento = textoBuscaEquipamentoPorId.get(equipamento.id) ?? "";
       const equipamentoAtendeBusca = !termo || textoEquipamento.includes(termo);
 
       if (filtroCategorias.length > 0 && !filtroCategorias.includes(equipamento.categoria_id)) continue;
@@ -642,14 +692,7 @@ function EquipamentosPage() {
         if (filtroVinculos.length > 0 && !filtroVinculos.includes(registro.vinculo)) return false;
         if (!termo || equipamentoAtendeBusca) return true;
 
-        return [
-          empresaPorId.get(registro.empresa_id),
-          equipePorId.get(registro.equipe_id ?? "") ?? "Projeto inteiro",
-          registro.patrimonio,
-          registro.identificacao,
-          registro.serial,
-          registro.vinculo,
-        ].join(" ").toLowerCase().includes(termo);
+        return textoBuscaEstoquePorId.get(registro.id)?.includes(termo) ?? false;
       });
 
       const exigeLoteCorrespondente = filtroProprietarios.length > 0
@@ -662,7 +705,7 @@ function EquipamentosPage() {
     }
 
     return resultado;
-  }, [busca, categoriaPorId, equipamentos, empresaPorId, equipePorId, estoquePorEquipamento, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
+  }, [termoBuscaEquipamentos, equipamentos, estoquePorEquipamento, textoBuscaEquipamentoPorId, textoBuscaEstoquePorId, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
 
   const resumoFiltradoPorEquipamento = useMemo(() => {
     const resultado = new Map<string, ResumoEstoque>();
@@ -694,6 +737,17 @@ function EquipamentosPage() {
     );
   }), [equipamentos, filtroOperacionais, resumoFiltradoPorEquipamento]);
 
+  const totalPaginasCatalogo = Math.max(1, Math.ceil(filtrados.length / itensPorPagina));
+  const paginaCatalogoSegura = Math.min(paginaCatalogo, totalPaginasCatalogo - 1);
+  const equipamentosVisiveis = useMemo(() => {
+    const inicio = paginaCatalogoSegura * itensPorPagina;
+    return filtrados.slice(inicio, inicio + itensPorPagina);
+  }, [filtrados, itensPorPagina, paginaCatalogoSegura]);
+
+  useEffect(() => {
+    setPaginaCatalogo(0);
+  }, [busca, filtroOperacionais, filtroCategorias, filtroProprietarios, filtroEquipes, filtroControles, filtroVinculos, filtroSituacoes, itensPorPagina]);
+
   const opcoesFiltroDinamicas = useMemo(() => {
     type CampoFiltro = "categoria" | "proprietario" | "equipe" | "controle" | "vinculo" | "situacao";
     const selecionadosPorCampo: Record<CampoFiltro, string[]> = {
@@ -722,10 +776,11 @@ function EquipamentosPage() {
           if (campo !== "proprietario" && filtroProprietarios.length && !filtroProprietarios.includes(registro.empresa_id)) return false;
           if (campo !== "equipe" && filtroEquipes.length && !filtroEquipes.includes(registro.equipe_id ?? "__projeto__")) return false;
           if (campo !== "vinculo" && filtroVinculos.length && !filtroVinculos.includes(registro.vinculo)) return false;
-          if (!busca.trim()) return true;
-          return [equipamento.nome, equipamento.marca, equipamento.modelo, equipamento.descricao, categoriaPorId.get(equipamento.categoria_id), empresaPorId.get(registro.empresa_id), equipePorId.get(registro.equipe_id ?? "") ?? "Projeto inteiro", registro.patrimonio, registro.identificacao, registro.serial, registro.vinculo].join(" ").toLowerCase().includes(busca.trim().toLowerCase());
+          if (!termoBuscaEquipamentos) return true;
+          const textoCompleto = `${textoBuscaEquipamentoPorId.get(equipamento.id) ?? ""} ${textoBuscaEstoquePorId.get(registro.id) ?? ""}`;
+          return textoCompleto.includes(termoBuscaEquipamentos);
         });
-        const temRegistro = registros.length > 0 || (!filtroProprietarios.length && !filtroEquipes.length && !filtroVinculos.length && !busca.trim());
+        const temRegistro = registros.length > 0 || (!filtroProprietarios.length && !filtroEquipes.length && !filtroVinculos.length && !termoBuscaEquipamentos);
         if (!temRegistro) continue;
         categoriasPresentes.add(equipamento.categoria_id);
         controlesPresentes.add(equipamento.tipo_controle);
@@ -754,7 +809,7 @@ function EquipamentosPage() {
       vinculos: [{ value: "PROPRIO", label: "Próprio" }, { value: "ALUGADO", label: "Alugado" }, { value: "EMPRESTIMO", label: "Empréstimo" }].filter((item) => comSelecionados([...vinculo.vinculosPresentes], selecionadosPorCampo.vinculo).includes(item.value)),
       situacoes: [{ value: "ATIVO", label: "Operacional" }, { value: "PLANEJADO", label: "Planejado" }, { value: "INATIVO", label: "Inativo" }].filter((item) => comSelecionados([...situacao.situacoesPresentes], selecionadosPorCampo.situacao).includes(item.value)),
     };
-  }, [busca, categoriaPorId, categorias, empresas, equipePorId, equipes, equipamentos, estoquePorEquipamento, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
+  }, [termoBuscaEquipamentos, textoBuscaEquipamentoPorId, textoBuscaEstoquePorId, categorias, empresas, equipes, equipamentos, estoquePorEquipamento, filtroCategorias, filtroControles, filtroEquipes, filtroProprietarios, filtroSituacoes, filtroVinculos]);
 
   const atualizarCampo = <K extends keyof Formulario>(campo: K, valor: Formulario[K]) => setFormulario((atual) => ({ ...atual, [campo]: valor }));
   const atualizarEstoque = <K extends keyof EstoqueFormulario>(campo: K, valor: EstoqueFormulario[K]) => setEstoqueFormulario((atual) => ({ ...atual, [campo]: valor }));
@@ -1829,7 +1884,7 @@ function EquipamentosPage() {
                 <th className="px-4 py-3 font-medium">Equipamento</th><th className="px-4 py-3 font-medium">Categoria</th><th className="px-4 py-3 font-medium">Controle</th><th className="px-4 py-3 text-center font-medium">Saldo</th><th className="px-4 py-3 text-center font-medium">Almox.</th><th className="px-4 py-3 text-center font-medium">Em uso</th><th className="px-4 py-3 text-center font-medium">Manut.</th><th className="px-4 py-3 text-center font-medium">Registros</th><th className="px-4 py-3 font-medium">Status</th><th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr></thead>
               <tbody>
-                {filtrados.map((e) => {
+                {equipamentosVisiveis.map((e) => {
                   const registros = estoquesFiltradosPorEquipamento.get(e.id) ?? [];
                   const resumoVisivel = resumoFiltradoPorEquipamento.get(e.id) ?? {
                     saldo: 0,
@@ -1875,6 +1930,31 @@ function EquipamentosPage() {
               </tbody>
             </table>
           </div>
+          {filtrados.length > 0 && <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{`Mostrando ${paginaCatalogoSegura * itensPorPagina + 1}–${Math.min((paginaCatalogoSegura + 1) * itensPorPagina, filtrados.length)} de ${filtrados.length}`}</span>
+              <label className="flex items-center gap-2">
+                <span>Por página</span>
+                <select
+                  aria-label="Equipamentos por página"
+                  className="h-8 rounded-md border border-input bg-background px-2 text-foreground"
+                  value={itensPorPagina}
+                  onChange={(event) => setItensPorPagina(Number(event.target.value))}
+                >
+                  {[10, 25, 50, 100].map((quantidade) => <option key={quantidade} value={quantidade}>{quantidade}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-2 sm:justify-end">
+              <span>{`Página ${paginaCatalogoSegura + 1} de ${totalPaginasCatalogo}`}</span>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaCatalogoSegura === 0} onClick={() => setPaginaCatalogo((pagina) => Math.max(0, pagina - 1))}>
+                <ChevronLeft className="mr-1 size-4" />Anterior
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaCatalogoSegura >= totalPaginasCatalogo - 1} onClick={() => setPaginaCatalogo((pagina) => Math.min(totalPaginasCatalogo - 1, pagina + 1))}>
+                Próxima<ChevronRight className="ml-1 size-4" />
+              </Button>
+            </div>
+          </div>}
         </CardContent>
       </Card>
     </div>
@@ -1994,9 +2074,7 @@ function EquipamentosPage() {
               {manutencao.observacoes && <p className="mt-2 text-sm"><span className="font-medium">Detalhamento:</span> {manutencao.observacoes}</p>}
               {documentosEquipamentosAtivo && (() => {
                 const vinculos = manutencaoDocumentos.get(manutencao.id) ?? [];
-                const apropriado = apropriacoesFinanceiras
-                  .filter((item) => item.manutencao_id === manutencao.id)
-                  .reduce((total, item) => total + item.valor, 0);
+                const apropriado = apropriadoPorManutencao.get(manutencao.id) ?? 0;
                 return <div className="mt-4 rounded-xl border bg-background/70 p-3">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-2">

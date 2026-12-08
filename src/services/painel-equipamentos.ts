@@ -1,5 +1,8 @@
 import { getDB } from "@/db/db";
-import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
+import {
+  criarContextoCalculoEstado,
+  estadoEquipamentosRepo,
+} from "@/services/equipamentos/estado-repo";
 import { tituloMovimento } from "@/services/equipamentos/historico";
 import type { MovimentacaoEquipamento, PainelEquipamentosDados, PainelEquipamentoItem } from "@/types";
 
@@ -36,6 +39,12 @@ export async function montarPublicacaoPainelEquipamentos(projetoId: string): Pro
   if (!projeto) throw new Error("Projeto ativo não localizado.");
 
   const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
+  const contextoEstado = criarContextoCalculoEstado({
+    estoques,
+    equipamentos,
+    equipesProjeto: equipes,
+    movimentacoes,
+  });
   const categoriaPorId = new Map(categorias.map((item) => [item.id, item.nome]));
   const empresaPorId = new Map(empresas.map((item) => [item.id, item.nome]));
   const equipePorId = new Map(equipes.map((item) => [item.id, item.nome]));
@@ -46,17 +55,22 @@ export async function montarPublicacaoPainelEquipamentos(projetoId: string): Pro
     lista.push(estoque);
     estoquesPorEquipamento.set(estoque.equipamento_id, lista);
   }
+  const movimentacoesPorEstoque = new Map<string, typeof movimentacoes>();
+  for (const movimentacao of movimentacoes) {
+    const historico = movimentacoesPorEstoque.get(movimentacao.estoque_equipamento_id) ?? [];
+    historico.push(movimentacao);
+    movimentacoesPorEstoque.set(movimentacao.estoque_equipamento_id, historico);
+  }
 
   const itens: PainelEquipamentoItem[] = [];
   for (const estoque of estoques.filter((item) => item.ativo !== false)) {
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
     const responsaveis = [...estado.funcionarios.entries()]
       .filter(([, quantidade]) => quantidade > 0)
       .map(([id]) => funcionarioPorId.get(id) ?? "Funcionário não localizado");
-    const historico = movimentacoes
-      .filter((item) => item.estoque_equipamento_id === estoque.id)
+    const historico = [...(movimentacoesPorEstoque.get(estoque.id) ?? [])]
       .sort((a, b) => `${b.data}|${b.criado_em}|${b.id}`.localeCompare(`${a.data}|${a.criado_em}|${a.id}`));
     const ultima = historico[0];
     const status: PainelEquipamentoItem["status"] = estado.saldo <= 0

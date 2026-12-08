@@ -1,5 +1,8 @@
 import { getDB } from "@/db/db";
-import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
+import {
+  criarContextoCalculoEstado,
+  estadoEquipamentosRepo,
+} from "@/services/equipamentos/estado-repo";
 import type {
   PainelFuncionarioDados,
   PublicacaoPainelFuncionarios,
@@ -80,6 +83,7 @@ export async function montarPublicacaoPainelFuncionarios(
     unidades,
     locais,
     movimentacoes,
+    movimentacoesEquipamentos,
   ] = await Promise.all([
     db.projetos.get(projetoId),
     db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
@@ -91,6 +95,7 @@ export async function montarPublicacaoPainelFuncionarios(
     db.unidades.toArray(),
     db.locais.where("projeto_id").equals(projetoId).toArray(),
     db.movimentacoes.where("projeto_id").equals(projetoId).toArray(),
+    db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
   ]);
   if (!projeto) throw new Error("Projeto ativo não localizado.");
 
@@ -100,36 +105,56 @@ export async function montarPublicacaoPainelFuncionarios(
   const produtoPorId = new Map(produtos.map((item) => [item.id, item]));
   const unidadePorId = new Map(unidades.map((item) => [item.id, item]));
   const localPorId = new Map(locais.map((item) => [item.id, item]));
+  const materiaisPorFuncionario = new Map<string, typeof movimentacoes>();
+  for (const movimentacao of movimentacoes) {
+    if (!movimentacao.funcionario_id) continue;
+    const itens = materiaisPorFuncionario.get(movimentacao.funcionario_id) ?? [];
+    itens.push(movimentacao);
+    materiaisPorFuncionario.set(movimentacao.funcionario_id, itens);
+  }
+  const contextoEstado = criarContextoCalculoEstado({
+    estoques,
+    equipamentos,
+    equipesProjeto: equipes,
+    movimentacoes: movimentacoesEquipamentos,
+  });
   const registros: RegistroPublicacaoFuncionario[] = [];
   const agora = new Date().toISOString();
+  const funcionariosElegiveis = funcionarios.filter(
+    (funcionario) => funcionario.status === "ATIVO" && normalizarCpf(funcionario.cpf),
+  );
+  const equipamentosPorFuncionario = new Map<string, PainelFuncionarioDados["equipamentos"]>();
 
-  for (const funcionario of funcionarios.filter((item) => item.status === "ATIVO")) {
+  if (funcionariosElegiveis.length > 0) {
+    for (const estoque of estoques) {
+      const equipamento = equipamentoPorId.get(estoque.equipamento_id);
+      if (!equipamento) continue;
+      const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
+      for (const [funcionarioId, quantidade] of estado.funcionarios) {
+        if (quantidade <= 0) continue;
+        const itens = equipamentosPorFuncionario.get(funcionarioId) ?? [];
+        itens.push({
+          nome: equipamento.nome,
+          marca: equipamento.marca ?? null,
+          modelo: equipamento.modelo ?? null,
+          identificacao: estoque.identificacao || estoque.patrimonio || estoque.serial || "Sem identificação",
+          quantidade,
+          equipe_proprietaria: equipePorId.get(estoque.equipe_id ?? "")?.nome ?? "Projeto inteiro",
+          proprietario: empresaPorId.get(estoque.empresa_id)?.nome ?? null,
+        });
+        equipamentosPorFuncionario.set(funcionarioId, itens);
+      }
+    }
+  }
+
+  for (const funcionario of funcionariosElegiveis) {
     const cpf = normalizarCpf(funcionario.cpf);
     if (!cpf) continue;
     const cpfDigest = await sha256(cpf);
     const equipe = equipePorId.get(funcionario.equipe_raiz_id ?? "");
-    const equipamentosFuncionario: PainelFuncionarioDados["equipamentos"] = [];
+    const equipamentosFuncionario = equipamentosPorFuncionario.get(funcionario.id) ?? [];
 
-    for (const estoque of estoques) {
-      const equipamento = equipamentoPorId.get(estoque.equipamento_id);
-      if (!equipamento) continue;
-      const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
-      const quantidade = estado.funcionarios.get(funcionario.id) ?? 0;
-      if (quantidade <= 0) continue;
-      equipamentosFuncionario.push({
-        nome: equipamento.nome,
-        marca: equipamento.marca ?? null,
-        modelo: equipamento.modelo ?? null,
-        identificacao:
-          estoque.identificacao || estoque.patrimonio || estoque.serial || "Sem identificação",
-        quantidade,
-        equipe_proprietaria: equipePorId.get(estoque.equipe_id ?? "")?.nome ?? "Projeto inteiro",
-        proprietario: empresaPorId.get(estoque.empresa_id)?.nome ?? null,
-      });
-    }
-
-    const materiais = movimentacoes
-      .filter((item) => item.funcionario_id === funcionario.id)
+    const materiais = (materiaisPorFuncionario.get(funcionario.id) ?? [])
       .map((item) => {
         const produto = produtoPorId.get(item.produto_id);
         return {

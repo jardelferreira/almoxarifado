@@ -107,17 +107,24 @@ export const inventarioRepo = {
       if (args.equipeId && item.equipeId !== args.equipeId) throw new Error("Um dos itens selecionados não pertence à equipe escolhida.");
     }
 
-    const movimentos = await db.movimentacoes.where("projeto_id").equals(args.projetoId).toArray();
+    const movimentos = config.inventario.permitir_inventario_parcial
+      ? await db.movimentacoes
+        .where("[projeto_id+produto_id+equipe_id]")
+        .anyOf(selecionados.map((item) => [args.projetoId, item.produtoId, item.equipeId]))
+        .toArray()
+      : await db.movimentacoes.where("projeto_id").equals(args.projetoId).toArray();
     const sistemaPorEstoque = new Map<string, number>();
     for (const movimento of movimentos) {
       const chave = `${movimento.produto_id}:${movimento.equipe_id}`;
       sistemaPorEstoque.set(chave, (sistemaPorEstoque.get(chave) ?? 0) + efeitoMovimento(movimento));
     }
 
-    const disponiveis = [...sistemaPorEstoque.entries()]
-      .filter(([, saldo]) => saldo !== 0 || true)
-      .flatMap(([chave]) => {
-        const [produtoId, equipeId] = chave.split(":");
+    const disponiveis = [...sistemaPorEstoque.keys()]
+      .flatMap((chave) => {
+        const separador = chave.indexOf(":");
+        if (separador < 0) return [];
+        const produtoId = chave.slice(0, separador);
+        const equipeId = chave.slice(separador + 1);
         if (!produtoId || !equipeId) return [];
         return [{ produtoId, equipeId }];
       })

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import {
@@ -11,6 +11,8 @@ import {
   Cloud,
   Clock3,
   Copy,
+  ChevronLeft,
+  ChevronRight,
   Download,
   History,
   ListFilter,
@@ -66,6 +68,7 @@ export const Route = createFileRoute("/app/inventario")({
 });
 
 const fmt = (n: number) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 }).format(n);
+const ITENS_POR_PAGINA_HISTORICO = 25;
 const dataFmt = (v?: string | null) => (v ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(v)) : "—");
 const dispositivoId = () => {
   const chave = "almoxarifado:dispositivo-id";
@@ -125,19 +128,23 @@ function statusBadge(status: Inventario["status"]) {
 function InventarioPage() {
   const [projetoId] = useProjetoAtivoId();
   const db = getDB();
-  const dados = useLiveQuery(async () => {
-    if (!projetoId) return null;
-    const [inventarios, equipes, funcionarios, produtos, unidades, movimentacoes, inventarioItens] = await Promise.all([
-      inventarioRepo.listar(projetoId),
-      db.equipes.where("projeto_id").equals(projetoId).toArray(),
-      db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
-      db.produtos.where("projeto_id").equals(projetoId).toArray(),
-      db.unidades.toArray(),
-      db.movimentacoes.where("projeto_id").equals(projetoId).toArray(),
-      db.inventario_itens.toArray(),
-    ]);
+  const inventarios = useLiveQuery(() => (projetoId ? inventarioRepo.listar(projetoId) : []), [projetoId]);
+  const equipes = useLiveQuery(() => (projetoId ? db.equipes.where("projeto_id").equals(projetoId).toArray() : []), [projetoId]);
+  const funcionarios = useLiveQuery(() => (projetoId ? db.funcionarios.where("projeto_id").equals(projetoId).toArray() : []), [projetoId]);
+  const produtos = useLiveQuery(() => (projetoId ? db.produtos.where("projeto_id").equals(projetoId).toArray() : []), [projetoId]);
+  const unidades = useLiveQuery(() => db.unidades.toArray(), []);
+  const movimentacoes = useLiveQuery(() => (projetoId ? db.movimentacoes.where("projeto_id").equals(projetoId).toArray() : []), [projetoId]);
+  const inventarioIds = useMemo(() => (inventarios ?? []).map((inventario) => inventario.id), [inventarios]);
+  const inventarioItens = useLiveQuery(
+    () => inventarioIds.length
+      ? db.inventario_itens.where("inventario_id").anyOf(inventarioIds).toArray()
+      : [],
+    [inventarioIds],
+  );
+  const dados = useMemo(() => {
+    if (!projetoId || !inventarios || !equipes || !funcionarios || !produtos || !unidades || !movimentacoes || !inventarioItens) return null;
     return { inventarios, equipes, funcionarios, produtos, unidades, movimentacoes, inventarioItens };
-  }, [projetoId]);
+  }, [projetoId, inventarios, equipes, funcionarios, produtos, unidades, movimentacoes, inventarioItens]);
   const config = useLiveQuery(() => (projetoId ? configuracoesRepo.obter(projetoId) : undefined), [projetoId]);
 
   const [busca, setBusca] = useState("");
@@ -161,6 +168,10 @@ function InventarioPage() {
   const [equipeFiltro, setEquipeFiltro] = useState("");
   const [deFiltro, setDeFiltro] = useState("");
   const [ateFiltro, setAteFiltro] = useState("");
+  const [paginaHistorico, setPaginaHistorico] = useState(0);
+  useEffect(() => {
+    setPaginaHistorico(0);
+  }, [projetoId, busca, statusFiltro, equipeFiltro, deFiltro, ateFiltro]);
   const [operadorId, setOperadorId] = useState<string | null>(null);
   const [participanteDialog, setParticipanteDialog] = useState<"adicionar" | "desbloquear" | null>(null);
   const [participanteId, setParticipanteId] = useState<string | null>(null);
@@ -177,11 +188,46 @@ function InventarioPage() {
 
   const equipeMap = useMemo(() => new Map((dados?.equipes ?? []).map((e) => [e.id, e.nome])), [dados?.equipes]);
   const funcionarioMap = useMemo(() => new Map((dados?.funcionarios ?? []).map((f) => [f.id, f.nome])), [dados?.funcionarios]);
+  const equipesAtivasOpcoes = useMemo(
+    () => (dados?.equipes ?? []).filter((equipe) => equipe.ativo).map((equipe) => ({ value: equipe.id, label: equipe.nome })),
+    [dados?.equipes],
+  );
+  const funcionariosAtivos = useMemo(
+    () => (dados?.funcionarios ?? []).filter((funcionario) => funcionario.status === "ATIVO"),
+    [dados?.funcionarios],
+  );
+  const funcionariosAtivosOpcoes = useMemo(
+    () => funcionariosAtivos.map((funcionario) => ({ value: funcionario.id, label: funcionario.nome })),
+    [funcionariosAtivos],
+  );
+  const participantesDisponiveisOpcoes = useMemo(() => {
+    const participantesIncluidos = new Set((selecionado?.participantes ?? []).map((item) => item.funcionario_id));
+    return funcionariosAtivos
+      .filter((funcionario) => participanteDialog === "desbloquear" || !participantesIncluidos.has(funcionario.id))
+      .map((funcionario) => ({ value: funcionario.id, label: funcionario.nome }));
+  }, [funcionariosAtivos, participanteDialog, selecionado?.participantes]);
   const produtoMap = useMemo(() => new Map((dados?.produtos ?? []).map((p) => [p.id, p])), [dados?.produtos]);
   const unidadeMap = useMemo(() => new Map((dados?.unidades ?? []).map((u) => [u.id, u])), [dados?.unidades]);
+  const resumoItensPorInventario = useMemo(() => {
+    const resumo = new Map<string, { total: number; contados: number; divergencias: number }>();
+    for (const item of dados?.inventarioItens ?? []) {
+      const atual = resumo.get(item.inventario_id) ?? { total: 0, contados: 0, divergencias: 0 };
+      atual.total += 1;
+      if (item.quantidade_contada != null) {
+        atual.contados += 1;
+        if (Math.abs(item.quantidade_contada - item.quantidade_sistema) > Number.EPSILON) {
+          atual.divergencias += 1;
+        }
+      }
+      resumo.set(item.inventario_id, atual);
+    }
+    return resumo;
+  }, [dados?.inventarioItens]);
 
-  const estoquesDisponiveis = useMemo(() => {
+  const posicoesInventariaveis = useMemo(() => {
     if (!dados) return [];
+    const produtosAtivos = new Set(dados.produtos.filter((produto) => produto.ativo).map((produto) => produto.id));
+    const equipesAtivas = new Set(dados.equipes.filter((equipe) => equipe.ativo).map((equipe) => equipe.id));
     const mapa = new Map<string, { produtoId: string; equipeId: string; saldo: number }>();
     for (const movimento of dados.movimentacoes) {
       const chave = `${movimento.produto_id}:${movimento.equipe_id}`;
@@ -198,15 +244,25 @@ function InventarioPage() {
       });
     }
     return [...mapa.values()]
-      .filter((item) => dados.produtos.some((p) => p.id === item.produtoId && p.ativo))
-      .filter((item) => dados.equipes.some((e) => e.id === item.equipeId && e.ativo))
+      .filter((item) => produtosAtivos.has(item.produtoId))
+      .filter((item) => equipesAtivas.has(item.equipeId));
+  }, [dados]);
+
+  const estoquesDisponiveis = useMemo(() => {
+    return posicoesInventariaveis
       .filter((item) => !equipeId || item.equipeId === equipeId)
       .sort((a, b) => {
-        const pa = dados.produtos.find((p) => p.id === a.produtoId)?.nome ?? "";
-        const pb = dados.produtos.find((p) => p.id === b.produtoId)?.nome ?? "";
+        const pa = produtoMap.get(a.produtoId)?.nome ?? "";
+        const pb = produtoMap.get(b.produtoId)?.nome ?? "";
         return pa.localeCompare(pb) || (equipeMap.get(a.equipeId) ?? "").localeCompare(equipeMap.get(b.equipeId) ?? "");
       });
-  }, [dados, equipeId, equipeMap]);
+  }, [posicoesInventariaveis, equipeId, produtoMap, equipeMap]);
+
+  const obterIdsEstoqueInventariavel = (equipeFiltro?: string | null) => {
+    return posicoesInventariaveis
+      .filter((item) => !equipeFiltro || item.equipeId === equipeFiltro)
+      .map((item) => `${item.produtoId}:${item.equipeId}`);
+  };
 
   const planoInventario = useMemo<PlanoInventarioInteligente>(() => {
     if (!dados) return { periodo: criarPeriodoPadrao(30), posicoesAnalisadas: 0, posicoesComInventarioAberto: 0, equipesEnvolvidas: 0, altas: 0, medias: 0, acompanhar: 0, itens: [], criterios: [] };
@@ -238,20 +294,23 @@ function InventarioPage() {
       .sort((a, b) => (b.data_encerramento ?? b.data_abertura).localeCompare(a.data_encerramento ?? a.data_abertura));
   }, [dados?.inventarios, busca, statusFiltro, equipeFiltro, deFiltro, ateFiltro, equipeMap, funcionarioMap]);
 
+  const paginasHistorico = Math.max(1, Math.ceil(historicoInventarios.length / ITENS_POR_PAGINA_HISTORICO));
+  const paginaHistoricoSegura = Math.min(paginaHistorico, paginasHistorico - 1);
+  const historicoInventariosVisiveis = historicoInventarios.slice(
+    paginaHistoricoSegura * ITENS_POR_PAGINA_HISTORICO,
+    (paginaHistoricoSegura + 1) * ITENS_POR_PAGINA_HISTORICO,
+  );
+
   const progressoInventariosAbertos = useMemo(() => {
     const mapa = new Map<string, { total: number; contados: number; divergencias: number }>();
-    for (const inventario of inventariosAbertos) mapa.set(inventario.id, { total: 0, contados: 0, divergencias: 0 });
-    for (const item of dados?.inventarioItens ?? []) {
-      const atual = mapa.get(item.inventario_id);
-      if (!atual) continue;
-      atual.total += 1;
-      if (item.quantidade_contada != null) {
-        atual.contados += 1;
-        if (Math.abs(item.quantidade_contada - item.quantidade_sistema) > Number.EPSILON) atual.divergencias += 1;
-      }
+    for (const inventario of inventariosAbertos) {
+      mapa.set(
+        inventario.id,
+        resumoItensPorInventario.get(inventario.id) ?? { total: 0, contados: 0, divergencias: 0 },
+      );
     }
     return mapa;
-  }, [dados?.inventarioItens, inventariosAbertos]);
+  }, [inventariosAbertos, resumoItensPorInventario]);
 
   const estoquesFiltradosNovo = useMemo(() => {
     const termo = produtoBusca.trim().toLowerCase();
@@ -271,15 +330,7 @@ function InventarioPage() {
     setProdutoBusca("");
     setObservacao("");
     if (dados) {
-      const ids = dados.movimentacoes
-        .map((m) => `${m.produto_id}:${m.equipe_id}`)
-        .filter((key, index, arr) => arr.indexOf(key) === index)
-        .filter((key) => {
-          const [produtoId, equipeIdDoEstoque] = key.split(":");
-          return dados.produtos.some((p) => p.id === produtoId && p.ativo)
-            && dados.equipes.some((e) => e.id === equipeIdDoEstoque && e.ativo);
-        });
-      setEstoqueIds(ids);
+      setEstoqueIds(obterIdsEstoqueInventariavel());
     } else {
       setEstoqueIds([]);
     }
@@ -316,17 +367,7 @@ function InventarioPage() {
       return;
     }
 
-    const ids = dados.movimentacoes
-      .map((m) => `${m.produto_id}:${m.equipe_id}`)
-      .filter((key, index, arr) => arr.indexOf(key) === index)
-      .filter((key) => {
-        const [produtoId, equipeIdDoEstoque] = key.split(":");
-        if (!produtoId || !equipeIdDoEstoque) return false;
-        return dados.produtos.some((p) => p.id === produtoId && p.ativo)
-          && dados.equipes.some((e) => e.id === equipeIdDoEstoque && e.ativo)
-          && (!novaEquipeId || equipeIdDoEstoque === novaEquipeId);
-      });
-    setEstoqueIds(ids);
+    setEstoqueIds(obterIdsEstoqueInventariavel(novaEquipeId));
   };
 
   const carregarDetalhe = async (inventario: Inventario) => {
@@ -351,7 +392,7 @@ function InventarioPage() {
     try {
       setSincronizandoNuvem(true);
       const estado = await consultarInventarioNuvem({ data: { projetoId, inventarioId: selecionado.id, senha } });
-      let etag = estado.etag;
+      const etag = estado.etag;
       if (estado.existe) {
         const remoto = await baixarInventarioNuvem({ data: { projetoId, inventarioId: selecionado.id, senha } });
         const snapshot = await descriptografarInventario(remoto.envelope, projetoId, selecionado.id, senha);
@@ -595,12 +636,30 @@ function InventarioPage() {
       .sort((a, b) => b.data.localeCompare(a.data));
   }, [dados, selecionado]);
 
+  const resumoItensSelecionados = useMemo(() => {
+    let contados = 0;
+    let divergencias = 0;
+    const semContagem: InventarioItem[] = [];
+    const itensDivergentes: InventarioItem[] = [];
+    for (const item of itens) {
+      if (item.quantidade_contada == null) {
+        semContagem.push(item);
+        continue;
+      }
+      contados += 1;
+      if (Math.abs(item.quantidade_contada - item.quantidade_sistema) > Number.EPSILON) {
+        divergencias += 1;
+        itensDivergentes.push(item);
+      }
+    }
+    return { contados, divergencias, semContagem, itensDivergentes };
+  }, [itens]);
+
   if (!projetoId) return <p className="text-sm text-muted-foreground">Selecione um projeto para utilizar o inventário.</p>;
   if (!config || !dados) return <p className="text-sm text-muted-foreground">Carregando inventário…</p>;
   if (!config.inventario.habilitado) return <Card><CardContent className="p-8 text-center"><ClipboardList className="mx-auto size-10 text-muted-foreground" /><p className="mt-3 font-medium">Inventário desabilitado</p><p className="mt-1 text-sm text-muted-foreground">Habilite o inventário nas Configurações do projeto.</p></CardContent></Card>;
 
-  const contados = itens.filter((i) => i.quantidade_contada != null).length;
-  const diferencas = itens.filter((i) => i.quantidade_contada != null && Math.abs((i.quantidade_contada ?? 0) - i.quantidade_sistema) > Number.EPSILON).length;
+  const { contados, divergencias: diferencas, semContagem, itensDivergentes } = resumoItensSelecionados;
   const recomendados = planoInventario.itens;
   const equipesRecomendadas = new Set(recomendados.map((item) => item.equipeId));
   const escopoRecomendadoCompleto = !config.inventario.permitir_inventario_parcial && equipesRecomendadas.size === 1
@@ -661,7 +720,7 @@ function InventarioPage() {
         <AcompanhamentoInteligencia projetoId={projetoId} origens={["INVENTARIO"]} compact />
       </section>
 
-      <section id="inventarios-historico" className="space-y-3 scroll-mt-6"><div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"><div><div className="flex items-center gap-2"><History className="size-5 text-sidebar-primary" /><h2 className="font-display text-lg font-semibold uppercase">Histórico de inventários</h2></div><p className="mt-1 text-sm text-muted-foreground">Concluídos e cancelados, com filtros próprios para auditoria e consulta.</p></div><Badge variant="outline">{historicoInventarios.length} registro(s)</Badge></div><Card><CardContent className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-5"><div className="xl:col-span-2"><Label>Buscar</Label><div className="relative mt-1.5"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" placeholder="Responsável, equipe ou observação…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div></div><div><Label>Status</Label><select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)}><option value="TODOS">Todos</option><option value="CONCLUIDO">Concluídos</option><option value="CANCELADO">Cancelados</option></select></div><div><Label>Equipe</Label><select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={equipeFiltro} onChange={(e) => setEquipeFiltro(e.target.value)}><option value="">Todas</option>{dados.equipes.filter((e) => e.ativo).map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}</select></div><div className="grid grid-cols-2 gap-2"><div><Label>De</Label><Input className="mt-1.5" type="date" value={deFiltro} onChange={(e) => setDeFiltro(e.target.value)} /></div><div><Label>Até</Label><Input className="mt-1.5" type="date" value={ateFiltro} onChange={(e) => setAteFiltro(e.target.value)} /></div></div></CardContent></Card>{historicoInventarios.length ? <div className="overflow-hidden rounded-2xl border bg-card"><div className="divide-y">{historicoInventarios.map((inventario) => { const resumo = dados.inventarioItens.filter((item) => item.inventario_id === inventario.id); const contadosHistorico = resumo.filter((item) => item.quantidade_contada != null).length; const divergentesHistorico = resumo.filter((item) => item.quantidade_contada != null && Math.abs((item.quantidade_contada ?? 0) - item.quantidade_sistema) > Number.EPSILON).length; return <button key={inventario.id} type="button" onClick={() => void carregarDetalhe(inventario)} className="flex w-full flex-col gap-3 px-4 py-4 text-left transition hover:bg-muted/30 md:flex-row md:items-center"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{inventario.equipe_id ? (equipeMap.get(inventario.equipe_id) ?? "Equipe") : "Inventário geral"}</p>{statusBadge(inventario.status)}</div><p className="mt-1 text-xs text-muted-foreground">{dataFmt(inventario.data_encerramento ?? inventario.data_abertura)} · responsável: {funcionarioMap.get(inventario.responsavel_id ?? "") ?? "Não informado"}</p></div><div className="grid grid-cols-3 gap-4 text-xs md:w-auto"><div><p className="text-muted-foreground">Posições</p><p className="font-semibold">{resumo.length}</p></div><div><p className="text-muted-foreground">Contadas</p><p className="font-semibold">{contadosHistorico}</p></div><div><p className="text-muted-foreground">Divergências</p><p className="font-semibold">{divergentesHistorico}</p></div></div><ArrowRight className="hidden size-4 text-muted-foreground md:block" /></button>; })}</div></div> : <Card className="border-dashed"><CardContent className="p-8 text-center text-sm text-muted-foreground">Nenhum inventário corresponde aos filtros atuais.</CardContent></Card>}</section>
+      <section id="inventarios-historico" className="space-y-3 scroll-mt-6"><div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"><div><div className="flex items-center gap-2"><History className="size-5 text-sidebar-primary" /><h2 className="font-display text-lg font-semibold uppercase">Histórico de inventários</h2></div><p className="mt-1 text-sm text-muted-foreground">Concluídos e cancelados, com filtros próprios para auditoria e consulta.</p></div><Badge variant="outline">{historicoInventarios.length} registro(s)</Badge></div><Card><CardContent className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-5"><div className="xl:col-span-2"><Label>Buscar</Label><div className="relative mt-1.5"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" placeholder="Responsável, equipe ou observação…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div></div><div><Label>Status</Label><select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={statusFiltro} onChange={(e) => setStatusFiltro(e.target.value as typeof statusFiltro)}><option value="TODOS">Todos</option><option value="CONCLUIDO">Concluídos</option><option value="CANCELADO">Cancelados</option></select></div><div><Label>Equipe</Label><select className="mt-1.5 h-10 w-full rounded-md border bg-background px-3 text-sm" value={equipeFiltro} onChange={(e) => setEquipeFiltro(e.target.value)}><option value="">Todas</option>{equipesAtivasOpcoes.map((equipe) => <option key={equipe.value} value={equipe.value}>{equipe.label}</option>)}</select></div><div className="grid grid-cols-2 gap-2"><div><Label>De</Label><Input className="mt-1.5" type="date" value={deFiltro} onChange={(e) => setDeFiltro(e.target.value)} /></div><div><Label>Até</Label><Input className="mt-1.5" type="date" value={ateFiltro} onChange={(e) => setAteFiltro(e.target.value)} /></div></div></CardContent></Card>{historicoInventarios.length ? <div className="overflow-hidden rounded-2xl border bg-card"><div className="divide-y">{historicoInventariosVisiveis.map((inventario) => { const resumo = resumoItensPorInventario.get(inventario.id) ?? { total: 0, contados: 0, divergencias: 0 }; const contadosHistorico = resumo.contados; const divergentesHistorico = resumo.divergencias; return <button key={inventario.id} type="button" onClick={() => void carregarDetalhe(inventario)} className="flex w-full flex-col gap-3 px-4 py-4 text-left transition hover:bg-muted/30 md:flex-row md:items-center"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{inventario.equipe_id ? (equipeMap.get(inventario.equipe_id) ?? "Equipe") : "Inventário geral"}</p>{statusBadge(inventario.status)}</div><p className="mt-1 text-xs text-muted-foreground">{dataFmt(inventario.data_encerramento ?? inventario.data_abertura)} · responsável: {funcionarioMap.get(inventario.responsavel_id ?? "") ?? "Não informado"}</p></div><div className="grid grid-cols-3 gap-4 text-xs md:w-auto"><div><p className="text-muted-foreground">Posições</p><p className="font-semibold">{resumo.total}</p></div><div><p className="text-muted-foreground">Contadas</p><p className="font-semibold">{contadosHistorico}</p></div><div><p className="text-muted-foreground">Divergências</p><p className="font-semibold">{divergentesHistorico}</p></div></div><ArrowRight className="hidden size-4 text-muted-foreground md:block" /></button>; })}</div></div> : <Card className="border-dashed"><CardContent className="p-8 text-center text-sm text-muted-foreground">Nenhum inventário corresponde aos filtros atuais.</CardContent></Card>}{historicoInventarios.length ? <div className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"><span className="text-muted-foreground">Página {paginaHistoricoSegura + 1} de {paginasHistorico} · {historicoInventarios.length} registro(s)</span><div className="flex gap-2"><Button type="button" size="sm" variant="outline" disabled={paginaHistoricoSegura === 0} onClick={() => setPaginaHistorico((atual) => Math.max(0, atual - 1))}><ChevronLeft className="mr-1 size-4" />Anterior</Button><Button type="button" size="sm" variant="outline" disabled={paginaHistoricoSegura >= paginasHistorico - 1} onClick={() => setPaginaHistorico((atual) => Math.min(paginasHistorico - 1, atual + 1))}>Próxima<ChevronRight className="ml-1 size-4" /></Button></div></div> : null}</section>
 
       <Dialog open={novoAberto} onOpenChange={setNovoAberto}>
         <DialogContent className="flex max-h-[92vh] flex-col overflow-hidden p-0 sm:max-w-4xl">
@@ -678,7 +737,7 @@ function InventarioPage() {
                   value={equipeId}
                   onChange={trocarEquipeInventario}
                   placeholder="Todas as equipes — inventário geral"
-                  opcoes={dados.equipes.filter((e) => e.ativo).map((e) => ({ value: e.id, label: e.nome }))}
+                  opcoes={equipesAtivasOpcoes}
                 />
               </div>
               <div className="space-y-1.5">
@@ -687,7 +746,7 @@ function InventarioPage() {
                   value={responsavelId}
                   onChange={setResponsavelId}
                   placeholder="Opcional"
-                  opcoes={dados.funcionarios.filter((f) => f.status === "ATIVO").map((f) => ({ value: f.id, label: f.nome }))}
+                  opcoes={funcionariosAtivosOpcoes}
                 />
               </div>
             </div>
@@ -1010,7 +1069,7 @@ function InventarioPage() {
                 value={participanteId}
                 onChange={setParticipanteId}
                 placeholder="Selecione um funcionário"
-                opcoes={(dados?.funcionarios ?? []).filter((funcionario) => funcionario.status === "ATIVO" && (participanteDialog === "desbloquear" || !(selecionado?.participantes ?? []).some((item) => item.funcionario_id === funcionario.id))).map((funcionario) => ({ value: funcionario.id, label: funcionario.nome }))}
+                opcoes={participantesDisponiveisOpcoes}
               />
             </div>
             {participanteDialog === "desbloquear" ? (
@@ -1053,10 +1112,10 @@ function InventarioPage() {
               <p className="mt-1">O sistema não usa apenas o saldo registrado na abertura do inventário. Ele consulta as movimentações atuais, calcula o saldo de cada posição e mostra abaixo exatamente o ajuste que será lançado para que o estoque passe a refletir a quantidade contada.</p>
             </div>
 
-            {itens.some((item) => item.quantidade_contada == null) ? (
+            {semContagem.length > 0 ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
                 <p className="font-semibold">Existem posições sem contagem.</p>
-                <p className="mt-1">{itens.filter((item) => item.quantidade_contada == null).length} posição(ões) não será(ão) alterada(s) pela inferência.</p>
+                <p className="mt-1">{semContagem.length} posição(ões) não será(ão) alterada(s) pela inferência.</p>
               </div>
             ) : null}
 
@@ -1145,10 +1204,10 @@ function InventarioPage() {
               <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">Divergências</p><p className="mt-1 text-xl font-bold">{diferencas}</p></div>
             </div>
 
-            {itens.some((item) => item.quantidade_contada == null) ? (
+            {semContagem.length > 0 ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
                 <p className="font-semibold">Ainda existem posições sem contagem.</p>
-                <p className="mt-1">{itens.filter((item) => item.quantidade_contada == null).length} posição(ões) ainda não foi(ram) contada(s). {config.inventario.permitir_inventario_parcial ? "O fechamento parcial está permitido pela configuração." : "O inventário completo está configurado como obrigatório e o encerramento será bloqueado."}</p>
+                <p className="mt-1">{semContagem.length} posição(ões) ainda não foi(ram) contada(s). {config.inventario.permitir_inventario_parcial ? "O fechamento parcial está permitido pela configuração." : "O inventário completo está configurado como obrigatório e o encerramento será bloqueado."}</p>
               </div>
             ) : (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
@@ -1161,7 +1220,7 @@ function InventarioPage() {
               <div className="rounded-xl border p-4">
                 <p className="font-semibold">Divergências que serão tratadas</p>
                 <div className="mt-3 max-h-52 space-y-2 overflow-y-auto">
-                  {itens.filter((item) => item.quantidade_contada != null && Math.abs((item.quantidade_contada ?? 0) - item.quantidade_sistema) > Number.EPSILON).map((item) => {
+                  {itensDivergentes.map((item) => {
                     const produto = produtoMap.get(item.produto_id);
                     const diff = (item.quantidade_contada ?? 0) - item.quantidade_sistema;
                     return <div key={item.id} className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 px-3 py-2 text-sm"><div className="min-w-0"><p className="truncate font-medium">{produto?.nome ?? "Produto"}</p><p className="text-xs text-muted-foreground">{equipeMap.get(item.equipe_id) ?? "Equipe"} · Sistema {fmt(item.quantidade_sistema)} · Contado {fmt(item.quantidade_contada ?? 0)}</p></div><span className="shrink-0 font-semibold">{diff > 0 ? "+" : ""}{fmt(diff)}</span></div>;

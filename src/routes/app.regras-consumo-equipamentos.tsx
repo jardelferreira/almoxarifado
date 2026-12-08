@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Gauge,
   Pencil,
   Plus,
@@ -39,6 +41,8 @@ export const Route = createFileRoute("/app/regras-consumo-equipamentos")({
 
 type EscopoRegra = "CATALOGO" | "ESTOQUE";
 
+const REGRAS_POR_PAGINA = 25;
+
 type Formulario = {
   equipamentoId: string;
   escopo: EscopoRegra;
@@ -54,6 +58,12 @@ type Formulario = {
   observacao: string;
   ativo: boolean;
 };
+
+const EQUIPAMENTOS_VAZIOS: Equipamento[] = [];
+const PRODUTOS_VAZIOS: Produto[] = [];
+const ESTOQUES_VAZIOS: EstoqueEquipamento[] = [];
+const UNIDADES_VAZIAS: Unidade[] = [];
+const REGRAS_VAZIAS: RegraConsumoEquipamento[] = [];
 
 const DIRECIONADORES: Array<{ value: RegraConsumoEquipamentoDirecionador; label: string }> = [
   { value: "HORA", label: "Hora de operação" },
@@ -100,25 +110,26 @@ function RegrasConsumoEquipamentosPage() {
   const equipamentos = useLiveQuery(
     () => (projetoId ? getDB().equipamentos.where("projeto_id").equals(projetoId).toArray() : Promise.resolve([] as Equipamento[])),
     [projetoId],
-  ) ?? [];
+  ) ?? EQUIPAMENTOS_VAZIOS;
   const produtos = useLiveQuery(
     () => (projetoId ? getDB().produtos.where("projeto_id").equals(projetoId).toArray() : Promise.resolve([] as Produto[])),
     [projetoId],
-  ) ?? [];
+  ) ?? PRODUTOS_VAZIOS;
   const estoques = useLiveQuery(
     () => (projetoId ? getDB().estoque_equipamentos.where("projeto_id").equals(projetoId).toArray() : Promise.resolve([] as EstoqueEquipamento[])),
     [projetoId],
-  ) ?? [];
+  ) ?? ESTOQUES_VAZIOS;
   const unidades = useLiveQuery(
     () => getDB().unidades.toArray(),
     [],
-  ) ?? [];
+  ) ?? UNIDADES_VAZIAS;
   const regras = useLiveQuery(
     () => (projetoId ? regrasConsumoEquipamentosRepo.listarProjeto(projetoId) : Promise.resolve([] as RegraConsumoEquipamento[])),
     [projetoId],
-  ) ?? [];
+  ) ?? REGRAS_VAZIAS;
 
   const [busca, setBusca] = useState("");
+  const [pagina, setPagina] = useState(0);
   const [dialogAberto, setDialogAberto] = useState(false);
   const [editando, setEditando] = useState<RegraConsumoEquipamento | null>(null);
   const [formulario, setFormulario] = useState<Formulario>(formularioInicial());
@@ -173,6 +184,17 @@ function RegrasConsumoEquipamentosPage() {
       return `${equipamento} ${produto} ${estoque}`.toLowerCase().includes(termo);
     });
   }, [busca, equipamentoPorId, produtoPorId, estoquePorId, regras]);
+
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / REGRAS_POR_PAGINA));
+  const paginaAtual = Math.min(pagina, totalPaginas - 1);
+  const regrasVisiveis = useMemo(() => {
+    const inicio = paginaAtual * REGRAS_POR_PAGINA;
+    return filtradas.slice(inicio, inicio + REGRAS_POR_PAGINA);
+  }, [filtradas, paginaAtual]);
+
+  useEffect(() => {
+    setPagina(0);
+  }, [busca]);
 
   function atualizarFormulario<K extends keyof Formulario>(campo: K, valor: Formulario[K]) {
     setFormulario((atual) => ({ ...atual, [campo]: valor }));
@@ -327,7 +349,10 @@ function RegrasConsumoEquipamentosPage() {
               <CardTitle className="text-base">Parâmetros cadastrados</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">A regra é uma configuração. O consumo real continua registrado separadamente nas apropriações de estoque.</p>
             </div>
-            <Input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Pesquisar equipamento, produto..." className="w-full sm:max-w-sm" />
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <span className="text-xs text-muted-foreground">{filtradas.length} regra(s)</span>
+              <Input value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Pesquisar equipamento, produto..." className="w-full sm:max-w-sm" />
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -343,7 +368,7 @@ function RegrasConsumoEquipamentosPage() {
                 <th className="px-4 py-3 text-right font-medium">Ações</th>
               </tr></thead>
               <tbody>
-                {filtradas.map((regra) => {
+                {regrasVisiveis.map((regra) => {
                   const equipamento = equipamentoPorId.get(regra.equipamento_id);
                   const produto = produtoPorId.get(regra.produto_id);
                   const unidadeBase = unidadePorId.get(regra.unidade_base_id);
@@ -388,6 +413,18 @@ function RegrasConsumoEquipamentosPage() {
               </tbody>
             </table>
           </div>
+          {filtradas.length > 0 && <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span>Mostrando {paginaAtual * REGRAS_POR_PAGINA + 1}–{Math.min((paginaAtual + 1) * REGRAS_POR_PAGINA, filtradas.length)} de {filtradas.length} regras</span>
+            <div className="flex items-center justify-between gap-2 sm:justify-end">
+              <span>Página {paginaAtual + 1} de {totalPaginas}</span>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual === 0} onClick={() => setPagina((atual) => Math.max(0, atual - 1))}>
+                <ChevronLeft className="mr-1 size-4" />Anterior
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPagina((atual) => Math.min(totalPaginas - 1, atual + 1))}>
+                Próxima<ChevronRight className="ml-1 size-4" />
+              </Button>
+            </div>
+          </div>}
         </CardContent>
       </Card>
 

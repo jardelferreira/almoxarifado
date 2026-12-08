@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import * as XLSX from "xlsx";
 import {
   ArrowRight,
   BarChart3,
@@ -34,7 +33,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getDB } from "@/db/db";
 import { useDados, useProjetoAtivoId } from "@/hooks/useAppData";
 import { historicoEstoque, montarEstoque } from "@/services/estoque";
-import type { Movimentacao } from "@/types";
+import type { EstoqueItem, Movimentacao } from "@/types";
 import { formatarData, num } from "@/utils/format";
 
 type Busca = { produto?: string };
@@ -87,7 +86,8 @@ function abrirImpressao(titulo: string, html: string) {
   window.setTimeout(() => janela.print(), 200);
 }
 
-function exportarExcel(itens: Array<any>) {
+async function exportarExcel(itens: EstoqueItem[]) {
+  const XLSX = await import("xlsx");
   const linhas = itens.map((i) => ({
     Produto: i.produto.nome,
     Código: i.produto.codigo ?? "",
@@ -111,6 +111,8 @@ function exportarExcel(itens: Array<any>) {
 }
 
 function EstoquePage() {
+  const [paginaEstoque, setPaginaEstoque] = useState(0);
+  const [itensPorPagina, setItensPorPagina] = useState(25);
   const { produto: produtoParam } = Route.useSearch();
   const [projetoId] = useProjetoAtivoId();
   const dados = useDados(projetoId);
@@ -150,6 +152,17 @@ function EstoquePage() {
       .filter((i) => !filtros.saldo || (filtros.saldo === "ZERADO" ? i.estoque === 0 : i.estoque > 0))
       .sort((a, b) => a.produto.nome.localeCompare(b.produto.nome));
   }, [itens, q, filtros]);
+
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / itensPorPagina));
+  const paginaAtual = Math.min(paginaEstoque, totalPaginas - 1);
+  const itensVisiveis = useMemo(() => {
+    const inicio = paginaAtual * itensPorPagina;
+    return filtrados.slice(inicio, inicio + itensPorPagina);
+  }, [filtrados, itensPorPagina, paginaAtual]);
+
+  useEffect(() => {
+    setPaginaEstoque(0);
+  }, [q, filtros, itensPorPagina, produtoParam]);
 
   const item = itens.find((i) => i.produto.id === detalhe && (!equipeId || i.equipe.id === equipeId));
 
@@ -258,7 +271,7 @@ function EstoquePage() {
                 <Label className="text-xs">{label as string}</Label>
                 <Combobox
                   placeholder="Todas"
-                  value={(filtros as any)[key as string] || null}
+                  value={filtros[key as "equipeId" | "categoriaId" | "unidadeId"] || null}
                   onChange={(v) => setFiltros((f) => ({ ...f, [key as string]: v ?? "" }))}
                   opcoes={opcoes as Array<{value:string;label:string}>}
                 />
@@ -285,7 +298,7 @@ function EstoquePage() {
                 <TableHead className="text-right">Estoque</TableHead><TableHead className="text-right">Mínimo</TableHead><TableHead>Status</TableHead><TableHead className="w-28 text-right">Ações</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {filtrados.slice(0, 500).map((i) => (
+                {itensVisiveis.map((i) => (
                   <TableRow key={i.id} className="group hover:bg-muted/20">
                     <TableCell><div className="min-w-56"><div className="font-semibold">{i.produto.nome}</div><div className="mt-1 text-xs text-muted-foreground">{[i.produto.codigo,i.produto.marca,i.produto.modelo].filter(Boolean).join(" · ") || "Sem identificação"}</div></div></TableCell>
                     <TableCell>{i.equipe.nome}</TableCell><TableCell>{i.categoria?.nome ?? "—"}</TableCell><TableCell>{i.unidade?.sigla ?? "—"}</TableCell>
@@ -298,7 +311,22 @@ function EstoquePage() {
               </TableBody>
             </Table>
           </div>
-          {filtrados.length > 500 && <div className="border-t px-4 py-3 text-xs text-muted-foreground">Exibindo 500 posições. Excel e PDF consideram todas as posições filtradas.</div>}
+          {filtrados.length > 0 && <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>Mostrando {paginaAtual * itensPorPagina + 1}–{Math.min((paginaAtual + 1) * itensPorPagina, filtrados.length)} de {filtrados.length} posições</span>
+              <label className="flex items-center gap-2">
+                <span>Por página</span>
+                <select aria-label="Posições de estoque por página" className="h-8 rounded-md border border-input bg-background px-2 text-foreground" value={itensPorPagina} onChange={(event) => setItensPorPagina(Number(event.target.value))}>
+                  {[10, 25, 50, 100].map((quantidade) => <option key={quantidade} value={quantidade}>{quantidade}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-2 sm:justify-end">
+              <span>Página {paginaAtual + 1} de {totalPaginas}</span>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual === 0} onClick={() => setPaginaEstoque((pagina) => Math.max(0, pagina - 1))}>Anterior</Button>
+              <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPaginaEstoque((pagina) => Math.min(totalPaginas - 1, pagina + 1))}>Próxima</Button>
+            </div>
+          </div>}
         </CardContent>
       </Card>
 

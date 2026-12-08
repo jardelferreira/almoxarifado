@@ -934,7 +934,7 @@ export const movimentacoesEquipamentosRepo = {
     // movimentos não devem falhar porque um banco legado ainda não possui a
     // objectStore de manutenções; a migração do schema a cria para os fluxos
     // que precisam dela.
-    const tabelasTransacao: Array<import("dexie").Table<any, string>> = [
+    const tabelasTransacao: Array<import("dexie").Table<unknown, string>> = [
       db.movimentacoes_equipamentos,
       db.estoque_equipamentos,
       // estadoEquipamentosRepo.calcular() consulta o cadastro do equipamento

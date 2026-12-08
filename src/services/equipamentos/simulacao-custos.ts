@@ -155,13 +155,20 @@ async function carregarCustosHistoricosProdutos(
   if (!produtoIds.length) return new Map();
 
   const db = getDB();
-  const [movimentacoes, itens, documentos] = await Promise.all([
-    db.movimentacoes.where("projeto_id").equals(projetoId).toArray(),
-    db.documento_itens.toArray(),
-    db.documentos.where("projeto_id").equals(projetoId).toArray(),
-  ]);
-
   const produtoSet = new Set(produtoIds);
+  const itens = await db.documento_itens.where("produto_id").anyOf([...produtoSet]).toArray();
+  if (!itens.length) return new Map();
+
+  const documentoIds = [...new Set(itens.map((item) => item.documento_id))];
+  const itemIds = itens.map((item) => item.id);
+  const [documentosEncontrados, movimentacoes] = await Promise.all([
+    db.documentos.bulkGet(documentoIds),
+    db.movimentacoes.where("documento_item_id").anyOf(itemIds).toArray(),
+  ]);
+  const documentos = documentosEncontrados.filter(
+    (documento): documento is NonNullable<typeof documento> =>
+      Boolean(documento && documento.projeto_id === projetoId),
+  );
   const documentoPorId = new Map(documentos.map((documento) => [documento.id, documento]));
   const itensPorId = new Map(
     itens
@@ -179,7 +186,11 @@ async function carregarCustosHistoricosProdutos(
   const melhor = new Map<string, CustoHistoricoProduto & { dataComparacao: string }>();
 
   for (const movimentacao of movimentacoes) {
-    if (movimentacao.tipo !== "ENTRADA" || !movimentacao.documento_item_id) continue;
+    if (
+      movimentacao.projeto_id !== projetoId ||
+      movimentacao.tipo !== "ENTRADA" ||
+      !movimentacao.documento_item_id
+    ) continue;
     const item = itensPorId.get(movimentacao.documento_item_id);
     const documento = item ? documentoPorId.get(item.documento_id) : undefined;
     if (!item?.produto_id || item.valor_unitario == null || !documento) continue;
@@ -213,20 +224,20 @@ function regraSeAplicaAoDirecionador(
   return regra.ativo && regra.direcionador === item.direcionador;
 }
 
-async function obterRegrasCatalogo(
-  projetoId: string,
-  equipamentoId: string,
+function obterRegrasCatalogo(
+  regrasEquipamento: RegraConsumoEquipamento[],
   inicio: string,
   fim: string,
-): Promise<RegraConsumoEquipamento[]> {
-  const regras = await regrasConsumoEquipamentosRepo.listarPorEquipamento(
-    projetoId,
-    equipamentoId,
-  );
-
+): RegraConsumoEquipamento[] {
   const efetivas = new Map<string, RegraConsumoEquipamento>();
+  const regrasOrdenadas = [...regrasEquipamento].sort((a, b) => {
+    if (a.estoque_equipamento_id !== b.estoque_equipamento_id) {
+      return a.estoque_equipamento_id ? 1 : -1;
+    }
+    return b.atualizado_em.localeCompare(a.atualizado_em);
+  });
 
-  for (const regra of regras) {
+  for (const regra of regrasOrdenadas) {
     if (!regra.ativo || regra.estoque_equipamento_id !== null) continue;
     if (!intersecaoVigencia(inicio, fim, regra)) continue;
     efetivas.set(
@@ -248,7 +259,10 @@ export async function calcularSimulacaoCustos(
   }
 
   const db = getDB();
-  const equipamentos = await db.equipamentos.where("projeto_id").equals(projetoId).toArray();
+  const [equipamentos, regrasProjeto] = await Promise.all([
+    db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
+    regrasConsumoEquipamentosRepo.listarProjeto(projetoId),
+  ]);
   const equipamentosPorId = new Map(equipamentos.map((equipamento) => [equipamento.id, equipamento]));
 
   const entradasValidas = input.equipamentos.filter((item) => equipamentosPorId.has(item.equipamento_id));
@@ -257,10 +271,20 @@ export async function calcularSimulacaoCustos(
   }
 
   const regraPorEquipamento = new Map<string, RegraConsumoEquipamento[]>();
+  const regrasProjetoPorEquipamento = new Map<string, RegraConsumoEquipamento[]>();
+  for (const regra of regrasProjeto) {
+    const regras = regrasProjetoPorEquipamento.get(regra.equipamento_id) ?? [];
+    regras.push(regra);
+    regrasProjetoPorEquipamento.set(regra.equipamento_id, regras);
+  }
   const produtoIds = new Set<string>();
 
   for (const item of entradasValidas) {
-    const regras = await obterRegrasCatalogo(projetoId, item.equipamento_id, input.inicio, input.fim);
+    const regras = obterRegrasCatalogo(
+      regrasProjetoPorEquipamento.get(item.equipamento_id) ?? [],
+      input.inicio,
+      input.fim,
+    );
     regraPorEquipamento.set(item.equipamento_id, regras);
     for (const regra of regras) {
       if (regraSeAplicaAoDirecionador(regra, item)) produtoIds.add(regra.produto_id);

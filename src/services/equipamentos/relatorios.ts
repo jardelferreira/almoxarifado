@@ -1,6 +1,6 @@
-import * as XLSX from "xlsx";
 import { getDB } from "@/db/db";
 import {
+  criarContextoCalculoEstado,
   estadoEquipamentosRepo,
   type EstadoEstoqueEquipamento,
 } from "@/services/equipamentos/estado-repo";
@@ -11,6 +11,7 @@ import type {
   Equipe,
   Empresa,
   Funcionario,
+  MovimentacaoEquipamento,
 } from "@/types";
 import { formatarCpf } from "@/utils/seguranca";
 
@@ -80,14 +81,22 @@ export async function consultarRelatorioEquipamentosSituacao(
 ): Promise<RelatorioEquipamentosSituacao> {
   const db = getDB();
 
-  const [equipamentos, estoques, categorias, empresas, equipes, funcionarios] = await Promise.all([
+  const [equipamentos, estoques, categorias, empresas, equipes, funcionarios, movimentacoes] = await Promise.all([
     db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
     db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
     db.categorias_equipamentos.where("projeto_id").equals(projetoId).toArray(),
     db.empresas.where("projeto_id").equals(projetoId).toArray(),
     db.equipes.where("projeto_id").equals(projetoId).toArray(),
     db.funcionarios.where("projeto_id").equals(projetoId).toArray(),
+    db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
   ]);
+
+  const contextoEstado = criarContextoCalculoEstado({
+    equipamentos,
+    estoques,
+    equipesProjeto: equipes,
+    movimentacoes: movimentacoes as MovimentacaoEquipamento[],
+  });
 
   const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
   const categoriaPorId = new Map(categorias.map((item) => [item.id, item]));
@@ -101,7 +110,7 @@ export async function consultarRelatorioEquipamentosSituacao(
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
 
     const responsaveis = [...estado.funcionarios.entries()]
       .filter(([, quantidade]) => quantidade > 0)
@@ -213,7 +222,8 @@ export function formatarDataHoraRelatorio(valor: string | Date | null | undefine
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(data);
 }
 
-function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: RelatorioFormato): void {
+async function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: RelatorioFormato): Promise<void> {
+  const XLSX = await import("xlsx");
   const formatosNumero = new Set(config.formatosNumero ?? []);
   const linhasDados = config.linhas.map((linha) => config.colunas.map((coluna) => linha[coluna] ?? ""));
   const linhaTotal = config.linhas.length > 0
@@ -290,11 +300,11 @@ function criarPlanilhaRelatorio(config: RelatorioPlanilhaConfig, formato: Relato
   }
 }
 
-export function exportarRelatorioEquipamentosSituacao(
+export async function exportarRelatorioEquipamentosSituacao(
   linhas: RelatorioEquipamentoLinha[],
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Por situação",
       arquivo: `relatorio_equipamentos_por_situacao_${new Date().toISOString().slice(0, 10)}`,
@@ -404,12 +414,17 @@ export async function consultarRelatorioEquipamentosEncerrados(
   const empresaPorId = new Map(empresas.map((item) => [item.id, item]));
 
   const linhas: RelatorioEquipamentoEncerradoLinha[] = [];
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques, equipamentos },
+  );
 
   for (const estoque of estoques) {
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
 
     if (!estado.encerrado) continue;
 
@@ -457,11 +472,11 @@ export async function consultarRelatorioEquipamentosEncerrados(
   };
 }
 
-export function exportarRelatorioEquipamentosEncerrados(
+export async function exportarRelatorioEquipamentosEncerrados(
   linhas: RelatorioEquipamentoEncerradoLinha[],
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Baixados e encerrados",
       arquivo: `relatorio_equipamentos_baixados_encerrados_${new Date().toISOString().slice(0, 10)}`,
@@ -582,9 +597,14 @@ export async function consultarRelatorioEquipamentosEquipe(
     manutencao: 0,
     encerrado: 0,
   };
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques, equipesProjeto: equipes },
+  );
 
   for (const estoque of estoques) {
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
 
     resumo.total += estado.saldo;
     resumo.disponivel += estado.disponivel;
@@ -639,11 +659,11 @@ export async function consultarRelatorioEquipamentosEquipe(
   };
 }
 
-export function exportarRelatorioEquipamentosEquipe(
+export async function exportarRelatorioEquipamentosEquipe(
   relatorio: RelatorioEquipamentosEquipe,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Por equipe",
       arquivo: `relatorio_equipamentos_por_equipe_${new Date().toISOString().slice(0, 10)}`,
@@ -687,9 +707,14 @@ export async function consultarRelatorioEquipamentosProprietario(
   const nomesEmpresas = new Map(empresas.map((empresa) => [empresa.id, empresa.nome]));
   const mapa = new Map<string, RelatorioEquipeLinha>();
   const resumo: ResumoSituacao = { total: 0, disponivel: 0, emUso: 0, manutencao: 0, encerrado: 0 };
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques },
+  );
 
   for (const estoque of estoques) {
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
     const proprietarioId = estoque.empresa_id || null;
     const proprietarioNome = proprietarioId
       ? nomesEmpresas.get(proprietarioId) ?? "Proprietário não localizado"
@@ -710,11 +735,11 @@ export async function consultarRelatorioEquipamentosProprietario(
   return { projetoId, linhas: [...mapa.values()].sort((a, b) => a.equipeNome.localeCompare(b.equipeNome, "pt-BR")), resumo };
 }
 
-export function exportarRelatorioEquipamentosProprietario(
+export async function exportarRelatorioEquipamentosProprietario(
   relatorio: RelatorioEquipamentosProprietario,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Por proprietário",
       arquivo: `relatorio_equipamentos_por_proprietario_${new Date().toISOString().slice(0, 10)}`,
@@ -777,12 +802,17 @@ export async function consultarRelatorioEquipamentosEmUso(
   const equipePorId = new Map(equipes.map((item) => [item.id, item]));
 
   const linhas: RelatorioEquipamentoEmUsoLinha[] = [];
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques, equipamentos, equipesProjeto: equipes },
+  );
 
   for (const estoque of estoques) {
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
 
     for (const [funcionarioId, quantidade] of estado.funcionarios) {
       if (quantidade <= 0) continue;
@@ -826,11 +856,11 @@ export async function consultarRelatorioEquipamentosEmUso(
   };
 }
 
-export function exportarRelatorioEquipamentosEmUso(
+export async function exportarRelatorioEquipamentosEmUso(
   relatorio: RelatorioEquipamentosEmUso,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Em uso",
       arquivo: `relatorio_equipamentos_em_uso_${new Date().toISOString().slice(0, 10)}`,
@@ -917,12 +947,17 @@ export async function consultarRelatorioEquipamentosPorResponsavel(
   const equipePorId = new Map(equipes.map((item) => [item.id, item]));
 
   const porFuncionario = new Map<string, RelatorioResponsavelLinha>();
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques, equipamentos, equipesProjeto: equipes },
+  );
 
   for (const estoque of estoques) {
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
 
     for (const [funcionarioId, quantidade] of estado.funcionarios) {
       if (quantidade <= 0) continue;
@@ -987,11 +1022,11 @@ export async function consultarRelatorioEquipamentosPorResponsavel(
   };
 }
 
-export function exportarRelatorioEquipamentosPorResponsavel(
+export async function exportarRelatorioEquipamentosPorResponsavel(
   relatorio: RelatorioEquipamentosPorResponsavel,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Por responsável",
       arquivo: `relatorio_equipamentos_por_responsavel_${new Date().toISOString().slice(0, 10)}`,
@@ -1074,12 +1109,17 @@ export async function consultarRelatorioEquipamentosDisponibilidade(
   const categoriaPorId = new Map(categorias.map((item) => [item.id, item]));
 
   const linhas: RelatorioDisponibilidadeLinha[] = [];
+  const estadosPorEstoque = await estadoEquipamentosRepo.calcularVarios(
+    projetoId,
+    estoques.map((item) => item.id),
+    { estoques, equipamentos },
+  );
 
   for (const estoque of estoques) {
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = estadosPorEstoque.get(estoque.id)!;
 
     if (estado.saldo <= 0 && estado.disponivel <= 0 && estado.apropriado <= 0) {
       continue;
@@ -1112,11 +1152,11 @@ export async function consultarRelatorioEquipamentosDisponibilidade(
   };
 }
 
-export function exportarRelatorioEquipamentosDisponibilidade(
+export async function exportarRelatorioEquipamentosDisponibilidade(
   relatorio: RelatorioEquipamentosDisponibilidade,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Disponibilidade",
       arquivo: `relatorio_equipamentos_disponibilidade_${new Date().toISOString().slice(0, 10)}`,
@@ -1218,6 +1258,12 @@ export async function consultarRelatorioEquipamentosManutencao(
     anteriores.push(manutencao);
     manutencoesPorEstoque.set(manutencao.estoque_equipamento_id, anteriores);
   }
+  const contextoEstado = criarContextoCalculoEstado({
+    estoques,
+    equipamentos,
+    equipesProjeto: equipes,
+    movimentacoes,
+  });
 
   const linhas: RelatorioManutencaoLinha[] = [];
 
@@ -1225,12 +1271,11 @@ export async function consultarRelatorioEquipamentosManutencao(
     const equipamento = equipamentoPorId.get(estoque.equipamento_id);
     if (!equipamento) continue;
 
-    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id);
+    const estado = await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado);
 
     if (estado.manutencao <= 0) continue;
 
-    const movimentosDoEstoque = movimentacoes
-      .filter((movimento) => movimento.estoque_equipamento_id === estoque.id)
+    const movimentosDoEstoque = (contextoEstado.movimentacoesPorEstoque.get(estoque.id) ?? [])
       .sort((a, b) =>
         `${a.data}|${a.criado_em}|${a.id}`.localeCompare(`${b.data}|${b.criado_em}|${b.id}`),
       );
@@ -1305,11 +1350,11 @@ export async function consultarRelatorioEquipamentosManutencao(
   };
 }
 
-export function exportarRelatorioEquipamentosManutencao(
+export async function exportarRelatorioEquipamentosManutencao(
   relatorio: RelatorioEquipamentosManutencao,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Manutenção",
       arquivo: `relatorio_equipamentos_manutencao_${new Date().toISOString().slice(0, 10)}`,
@@ -1449,11 +1494,11 @@ export async function consultarRelatorioEquipamentosMovimentacoes(
   };
 }
 
-export function exportarRelatorioEquipamentosMovimentacoes(
+export async function exportarRelatorioEquipamentosMovimentacoes(
   relatorio: RelatorioEquipamentosMovimentacoes,
   formato: "xlsx" | "csv",
 ) {
-  criarPlanilhaRelatorio(
+  await criarPlanilhaRelatorio(
     {
       nomeAba: "Movimentações",
       arquivo: `relatorio_equipamentos_movimentacoes_${new Date().toISOString().slice(0, 10)}`,

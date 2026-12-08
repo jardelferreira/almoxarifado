@@ -59,13 +59,21 @@ function RelatorioEstatisticasMateriaisPage() {
     async () => (projetoId ? getDB().documentos.where("projeto_id").equals(projetoId).toArray() : []),
     [projetoId],
   );
-  const documentoItens = useLiveQuery(
-    async () => (projetoId ? getDB().documento_itens.toArray() : []),
-    [projetoId],
-  );
   const inventarios = useLiveQuery(
     async () => (projetoId ? getDB().inventarios.where("projeto_id").equals(projetoId).toArray() : []),
     [projetoId],
+  );
+  const documentoIdsKey = useMemo(
+    () => (documentos ?? []).map((documento) => documento.id).sort().join("|"),
+    [documentos],
+  );
+  const documentoItens = useLiveQuery(
+    async () => {
+      const ids = documentoIdsKey ? documentoIdsKey.split("|").filter(Boolean) : [];
+      if (!ids.length) return [];
+      return getDB().documento_itens.where("documento_id").anyOf(ids).toArray();
+    },
+    [documentoIdsKey],
   );
   const inventarioIdsKey = useMemo(
     () => (inventarios ?? []).map((inventario) => inventario.id).sort().join("|"),
@@ -89,7 +97,7 @@ function RelatorioEstatisticasMateriaisPage() {
             return true;
           })
         : [],
-    [dados, periodo.de, periodo.ate, produtoId, equipeId],
+    [dados, periodo, produtoId, equipeId],
   );
   const movsContexto = useMemo(
     () =>
@@ -109,8 +117,8 @@ function RelatorioEstatisticasMateriaisPage() {
     [dados?.equipes, equipeId],
   );
 
-  const fluxo = useMemo(() => (dados ? calcularFluxoPeriodo(movsFiltradas, periodo) : null), [dados, movsFiltradas, periodo.de, periodo.ate]);
-  const comparacao = useMemo(() => calcularComparacaoPeriodos(movsContexto, periodo), [movsContexto, periodo.de, periodo.ate]);
+  const fluxo = useMemo(() => (dados ? calcularFluxoPeriodo(movsFiltradas, periodo) : null), [dados, movsFiltradas, periodo]);
+  const comparacao = useMemo(() => calcularComparacaoPeriodos(movsContexto, periodo), [movsContexto, periodo]);
   const estado = useMemo(
     () =>
       dados
@@ -133,7 +141,7 @@ function RelatorioEstatisticasMateriaisPage() {
             periodo,
           )
         : null,
-    [dados, produtoSelecionado, equipeId, periodo.de, periodo.ate],
+    [dados, produtoSelecionado, equipeId, periodo],
   );
   const consumoProduto = useMemo(
     () =>
@@ -146,7 +154,7 @@ function RelatorioEstatisticasMateriaisPage() {
             produtoAnalise?.estoqueAtual ?? null,
           )
         : null,
-    [dados, produtoSelecionado, equipeId, periodo.de, periodo.ate, produtoAnalise?.estoqueAtual],
+    [dados, produtoSelecionado, equipeId, periodo, produtoAnalise?.estoqueAtual],
   );
   const produtoPorEquipe = useMemo(
     () =>
@@ -158,7 +166,7 @@ function RelatorioEstatisticasMateriaisPage() {
             periodo,
           )
         : [],
-    [dados, produtoSelecionado, equipeId, periodo.de, periodo.ate],
+    [dados, produtoSelecionado, equipeId, periodo],
   );
   const estatisticasEquipes = useMemo(
     () =>
@@ -172,7 +180,7 @@ function RelatorioEstatisticasMateriaisPage() {
             periodo,
           )
         : [],
-    [dados, produtoId, equipeId, periodo.de, periodo.ate],
+    [dados, produtoId, equipeId, periodo],
   );
 
   const documentosAtivos = configuracao?.modulos.documentos === true;
@@ -200,7 +208,7 @@ function RelatorioEstatisticasMateriaisPage() {
             documentosAtivos,
           )
         : null,
-    [dados, equipeId, custos, documentosAtivos, periodo.de, periodo.ate],
+    [dados, equipeId, custos, documentosAtivos, periodo],
   );
   const financeiroPorEquipe = useMemo(
     () =>
@@ -213,7 +221,7 @@ function RelatorioEstatisticasMateriaisPage() {
             20,
           )
         : [],
-    [dados, equipeId, documentosAtivos, custos, periodo.de, periodo.ate],
+    [dados, equipeId, documentosAtivos, custos, periodo],
   );
   const financeiroPorResponsavel = useMemo(
     () =>
@@ -226,7 +234,7 @@ function RelatorioEstatisticasMateriaisPage() {
             20,
           )
         : [],
-    [dados, equipeId, documentosAtivos, custos, periodo.de, periodo.ate],
+    [dados, equipeId, documentosAtivos, custos, periodo],
   );
   const qualidade = useMemo(
     () =>
@@ -236,7 +244,7 @@ function RelatorioEstatisticasMateriaisPage() {
             exigirJustificativaAjuste: configuracao?.estoque.exigir_justificativa_ajuste === true,
           })
         : null,
-    [dados, periodo.de, periodo.ate, configuracao?.documentos.exigir_na_entrada, configuracao?.estoque.exigir_justificativa_ajuste],
+    [dados, periodo, configuracao?.documentos.exigir_na_entrada, configuracao?.estoque.exigir_justificativa_ajuste],
   );
   const acuracidade = useMemo(
     () => calcularAcuracidadeInventarios(inventarios ?? [], inventarioItens ?? [], 20),

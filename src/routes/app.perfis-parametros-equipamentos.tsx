@@ -28,6 +28,8 @@ import {
 } from "@/services/equipamentos/perfis-parametros-custos-repo";
 import type { PerfilParametroCusto } from "@/types";
 
+const PERFIS_VAZIOS: PerfilParametroCusto[] = [];
+
 export const Route = createFileRoute("/app/perfis-parametros-equipamentos")({
   ssr: false,
   component: PerfisParametrosEquipamentosPage,
@@ -49,7 +51,7 @@ function PerfisParametrosEquipamentosPage() {
   const perfis = useLiveQuery(
     () => (projetoId ? listarPerfis(projetoId) : Promise.resolve([] as PerfilParametroCusto[])),
     [projetoId],
-  ) ?? [];
+  ) ?? PERFIS_VAZIOS;
 
   const grupos = useMemo(() => {
     const mapa = new Map<string, PerfilParametroCusto[]>();

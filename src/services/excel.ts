@@ -1,4 +1,3 @@
-import * as XLSX from "xlsx";
 import { getDB, uid } from "@/db/db";
 import type {
   Categoria,
@@ -179,11 +178,10 @@ const D = (valor: unknown): string => {
   }
 
   if (typeof valor === "number") {
-    const d = XLSX.SSF.parse_date_code(valor);
+    const epoch = new Date(Date.UTC(1899, 11, 30));
+    const d = new Date(epoch.getTime() + valor * 86_400_000);
 
-    if (d) {
-      return `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
-    }
+    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
   }
 
   const s = S(valor);
@@ -386,7 +384,12 @@ function normalizarCabecalhoImportacao(
   return ROTULOS_IMPORTACAO[bruto] ?? snakeCaseCabecalho(bruto);
 }
 
-function lerAba(workbook: XLSX.WorkBook, nomeAba: string): Linha[] {
+type PlanilhaImportacao = {
+  SheetNames: string[];
+  Sheets: Record<string, import("xlsx").WorkSheet | undefined>;
+};
+
+function lerAba(XLSX: typeof import("xlsx"), workbook: PlanilhaImportacao, nomeAba: string): Linha[] {
   const worksheet = workbook.Sheets[nomeAba];
 
   if (!worksheet) {
@@ -446,7 +449,7 @@ function normalizarNomeAba(nome: string): string {
     .toUpperCase();
 }
 
-function obterAba(workbook: XLSX.WorkBook, tabela: string): Linha[] {
+function obterAba(XLSX: typeof import("xlsx"), workbook: PlanilhaImportacao, tabela: string): Linha[] {
   const candidatos = new Set<string>([
     normalizarNomeAba(tabela),
     ...Object.entries(ABA_PARA_TABELA)
@@ -454,11 +457,11 @@ function obterAba(workbook: XLSX.WorkBook, tabela: string): Linha[] {
       .map(([nome]) => normalizarNomeAba(nome)),
   ]);
 
-  const nomeEncontrado = workbook.SheetNames.find((nome) =>
+  const nomeEncontrado = workbook.SheetNames.find((nome: string) =>
     candidatos.has(normalizarNomeAba(nome)),
   );
 
-  return nomeEncontrado ? lerAba(workbook, nomeEncontrado) : [];
+  return nomeEncontrado ? lerAba(XLSX, workbook, nomeEncontrado) : [];
 }
 
 function projetoDeLinha(linha: Linha): Projeto {
@@ -1698,7 +1701,8 @@ export async function compatibilizarDataset(dataset: DatasetImportado): Promise<
   };
 }
 
-export function lerArquivo(buffer: ArrayBuffer): DatasetImportado {
+export async function lerArquivo(buffer: ArrayBuffer): Promise<DatasetImportado> {
+  const XLSX = await import("xlsx");
   const workbook = XLSX.read(buffer, {
     cellDates: true,
   });
@@ -1706,7 +1710,7 @@ export function lerArquivo(buffer: ArrayBuffer): DatasetImportado {
   const tabelas: Record<string, Linha[]> = {};
 
   for (const tabela of TABELAS_IMPORTACAO) {
-    tabelas[tabela] = obterAba(workbook, tabela);
+    tabelas[tabela] = obterAba(XLSX, workbook, tabela);
   }
 
   Object.assign(tabelas, migrarBaixasLegadasDeEquipamentosNaoProprios(tabelas).tabelas);

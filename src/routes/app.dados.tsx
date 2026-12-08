@@ -148,15 +148,27 @@ function DadosPage() {
 
   const dados = useLiveQuery(async () => {
     const db = getDB();
-    const tabelas: Array<[string, any[]]> = await Promise.all(
-      MODULOS.map(async ({ tabela }): Promise<[string, any[]]> => {
+    type RegistroProjeto = {
+      id?: unknown;
+      projeto_id?: unknown;
+      categoria_id?: unknown;
+      unidade_id?: unknown;
+      unidade_base_id?: unknown;
+      unidade_consumo_id?: unknown;
+      equipe_id?: unknown;
+      estoque_equipamento_id?: unknown;
+      documento_id?: unknown;
+      inventario_id?: unknown;
+    };
+    const tabelas: Array<[string, RegistroProjeto[]]> = await Promise.all(
+      MODULOS.map(async ({ tabela }): Promise<[string, RegistroProjeto[]]> => {
         const existe = db.tables.some((item) => item.name === tabela);
         if (!existe) return [tabela, []];
-        return [tabela, await db.table(tabela).toArray()];
+        return [tabela, (await db.table(tabela).toArray()) as RegistroProjeto[]];
       }),
     );
 
-    const mapa = new Map<string, any[]>(tabelas);
+    const mapa = new Map<string, RegistroProjeto[]>(tabelas);
     if (!projetoId) {
       return MODULOS.map((modulo) => ({ ...modulo, quantidade: 0 }));
     }
@@ -258,7 +270,7 @@ function DadosPage() {
 
   const importarPlanilha = async (file: File) => {
     try {
-      setPreview(lerArquivo(await file.arrayBuffer()));
+      setPreview(await lerArquivo(await file.arrayBuffer()));
     } catch (error) {
       toast.error(`Falha ao ler a planilha: ${error instanceof Error ? error.message : "arquivo inválido"}`);
     }

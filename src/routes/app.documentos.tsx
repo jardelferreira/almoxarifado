@@ -156,17 +156,19 @@ function DocumentosPage() {
   const dados = useLiveQuery(
     async () => {
       if (!projetoId) return null;
-      const [documentos, empresas, produtos, unidades, equipes, locais] = await Promise.all([
-        documentosRepo.listar(projetoId),
+      const documentos = await documentosRepo.listar(projetoId);
+      const documentoIds = documentos.map((documento) => documento.id);
+      const [empresas, produtos, unidades, equipes, locais, itens, movimentos] = await Promise.all([
         db.empresas.where("projeto_id").equals(projetoId).toArray(),
         db.produtos.where("projeto_id").equals(projetoId).toArray(),
         db.unidades.toArray(),
         db.equipes.where("projeto_id").equals(projetoId).toArray(),
         db.locais.where("projeto_id").equals(projetoId).toArray(),
+        documentoIds.length
+          ? db.documento_itens.where("documento_id").anyOf(documentoIds).toArray()
+          : Promise.resolve([]),
+        db.movimentacoes.where("projeto_id").equals(projetoId).toArray(),
       ]);
-
-      const itens = await db.documento_itens.toArray();
-      const movimentos = await db.movimentacoes.where("projeto_id").equals(projetoId).toArray();
 
       return { documentos, empresas, produtos, unidades, equipes, locais, itens, movimentos };
     },

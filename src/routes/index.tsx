@@ -499,7 +499,7 @@ function Home() {
   const [arrastando, setArrastando] = useState(false);
   const contadorArraste = useRef(0);
 
-  const lista = projetos ?? [];
+  const lista = useMemo(() => projetos ?? [], [projetos]);
   const carregando = projetos === undefined;
   const ultimo = lista.find((p) => p.id === projetoAtivoId) ?? null;
 
@@ -694,7 +694,7 @@ function Home() {
 
   const onXlsx = async (file: File) => {
     try {
-      const ds = lerArquivo(await file.arrayBuffer());
+      const ds = await lerArquivo(await file.arrayBuffer());
       if (!ds.projetos.length) {
         const base = file.name.replace(/\.xlsx?$/i, "");
         ds.projetos = [

@@ -53,6 +53,9 @@ import type {
   EstoqueEquipamento,
 } from "@/types";
 
+const EQUIPAMENTOS_VAZIOS: Equipamento[] = [];
+const ESTOQUES_VAZIOS: EstoqueEquipamento[] = [];
+
 type SimulacaoBusca = {
   perfil: string | undefined;
 };
@@ -185,7 +188,7 @@ function SimulacaoCustosPage() {
         ? getDB().equipamentos.where("projeto_id").equals(projetoId).toArray()
         : Promise.resolve([] as Equipamento[]),
     [projetoId],
-  ) ?? [];
+  ) ?? EQUIPAMENTOS_VAZIOS;
   
   const estoques = useLiveQuery(
     () =>
@@ -193,7 +196,7 @@ function SimulacaoCustosPage() {
         ? getDB().estoque_equipamentos.where("projeto_id").equals(projetoId).toArray()
         : Promise.resolve([] as EstoqueEquipamento[]),
     [projetoId],
-  ) ?? [];
+  ) ?? ESTOQUES_VAZIOS;
 
   const financeiroAtivo = configuracao?.modulos.financeiro_equipamentos === true;
   const erroPeriodo = !periodo.inicio || !periodo.fim

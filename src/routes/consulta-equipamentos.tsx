@@ -4,6 +4,8 @@ import {
   Boxes,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   FileDown,
   FileSpreadsheet,
   History,
@@ -47,6 +49,8 @@ const statusClass: Record<PainelEquipamentoStatus, string> = {
   SEM_SALDO: "border-border bg-muted text-muted-foreground",
   OUTRO: "border-accent/45 bg-accent/20 text-foreground",
 };
+
+const PAGINA_INICIAL = 25;
 
 function MultiFiltro({
   label,
@@ -109,6 +113,8 @@ function ConsultaEquipamentosPage() {
   const [carregando, setCarregando] = useState(false);
   const [novaAtualizacao, setNovaAtualizacao] = useState(false);
   const [busca, setBusca] = useState("");
+  const [pagina, setPagina] = useState(0);
+  const [itensPorPagina, setItensPorPagina] = useState(PAGINA_INICIAL);
   const [filtros, setFiltros] = useState({
     status: [] as string[],
     equipe: [] as string[],
@@ -185,6 +191,16 @@ function ConsultaEquipamentosPage() {
       );
     });
   }, [busca, dados, filtros]);
+  const totalPaginas = Math.max(1, Math.ceil(itens.length / itensPorPagina));
+  const paginaAtual = Math.min(pagina, totalPaginas - 1);
+  const itensVisiveis = useMemo(() => {
+    const inicio = paginaAtual * itensPorPagina;
+    return itens.slice(inicio, inicio + itensPorPagina);
+  }, [itens, itensPorPagina, paginaAtual]);
+
+  useEffect(() => {
+    setPagina(0);
+  }, [busca, filtros, itensPorPagina]);
   const opcoes = useMemo(
     () => ({
       status: [...new Set((dados?.itens ?? []).map((i) => statusLabels[i.status]))].sort(),
@@ -233,7 +249,7 @@ function ConsultaEquipamentosPage() {
   };
 
   const exportarExcel = async () => {
-    const XLSX = await import("xlsx-js-style");
+    const XLSX = await import("xlsx");
     const linhas = itens.map((item) => ({
       Equipamento: item.nome,
       Categoria: item.categoria ?? "",
@@ -258,14 +274,6 @@ function ConsultaEquipamentosPage() {
     sheet["!cols"] = Object.keys(linhas[0] ?? {}).map(() => ({ wch: 20 }));
     sheet["!autofilter"] = { ref: sheet["!ref"] ?? "A1" };
     const range = XLSX.utils.decode_range(sheet["!ref"] ?? "A1");
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const cell = sheet[XLSX.utils.encode_cell({ r: 0, c })];
-      if (cell)
-        cell.s = {
-          fill: { fgColor: { rgb: "17324D" } },
-          font: { bold: true, color: { rgb: "FFFFFF" } },
-        };
-    }
     const totalRow = [
       "TOTAL",
       "",
@@ -526,7 +534,7 @@ function ConsultaEquipamentosPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {itens.map((item) => (
+                {itensVisiveis.map((item) => (
                   <tr key={item.id} className="transition-colors hover:bg-primary/[0.04]">
                     <td className="px-4 py-3">
                       <strong>{item.nome}</strong>
@@ -568,7 +576,7 @@ function ConsultaEquipamentosPage() {
             </table>
           </div>
           <div className="grid gap-3 p-3 md:hidden">
-            {itens.map((item) => (
+            {itensVisiveis.map((item) => (
               <article
                 key={item.id}
                 className="rounded-xl border-l-4 border-l-primary/40 bg-card p-4 shadow-sm"
@@ -617,6 +625,28 @@ function ConsultaEquipamentosPage() {
               </article>
             ))}
           </div>
+          {itens.length > 0 && (
+            <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>Mostrando {paginaAtual * itensPorPagina + 1}–{Math.min((paginaAtual + 1) * itensPorPagina, itens.length)} de {itens.length} equipamentos</span>
+                <label className="flex items-center gap-2">
+                  <span>Por página</span>
+                  <select aria-label="Equipamentos por página" className="h-8 rounded-md border border-input bg-background px-2 text-foreground" value={itensPorPagina} onChange={(event) => setItensPorPagina(Number(event.target.value))}>
+                    {[10, 25, 50, 100].map((quantidade) => <option key={quantidade} value={quantidade}>{quantidade}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                <span>Página {paginaAtual + 1} de {totalPaginas}</span>
+                <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual === 0} onClick={() => setPagina((atual) => Math.max(0, atual - 1))}>
+                  <ChevronLeft className="mr-1 size-4" />Anterior
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-8" disabled={paginaAtual >= totalPaginas - 1} onClick={() => setPagina((atual) => Math.min(totalPaginas - 1, atual + 1))}>
+                  Próxima<ChevronRight className="ml-1 size-4" />
+                </Button>
+              </div>
+            </div>
+          )}
           {!itens.length && (
             <p className="p-12 text-center text-sm text-muted-foreground">
               Nenhum equipamento corresponde aos filtros atuais.

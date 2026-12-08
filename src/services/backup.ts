@@ -1004,8 +1004,10 @@ async function apagarEscopoProjeto(
   }
 
   if (presentes.has("documento_itens") && tabelaExiste("documento_itens")) {
-    const registros = await db.documento_itens.toArray();
-    const alvo = registros.filter((item) => idsDocumentos.has(item.documento_id));
+    const ids = [...idsDocumentos];
+    const alvo = ids.length
+      ? await db.documento_itens.where("documento_id").anyOf(ids).toArray()
+      : [];
     if (alvo.length) {
       await db.documento_itens.bulkDelete(alvo.map((item) => item.id));
       removidos += alvo.length;
@@ -1013,8 +1015,10 @@ async function apagarEscopoProjeto(
   }
 
   if (presentes.has("inventario_itens") && tabelaExiste("inventario_itens")) {
-    const registros = await db.inventario_itens.toArray();
-    const alvo = registros.filter((item) => idsInventarios.has(item.inventario_id));
+    const ids = [...idsInventarios];
+    const alvo = ids.length
+      ? await db.inventario_itens.where("inventario_id").anyOf(ids).toArray()
+      : [];
     if (alvo.length) {
       await db.inventario_itens.bulkDelete(alvo.map((item) => item.id));
       removidos += alvo.length;

@@ -1,6 +1,9 @@
 import { getDB } from "@/db/db";
 import { custosEfetivosEquipamentosRepo } from "@/services/equipamentos/custos-efetivos";
-import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
+import {
+  criarContextoCalculoEstado,
+  estadoEquipamentosRepo,
+} from "@/services/equipamentos/estado-repo";
 import type {
   Equipamento,
   EquipamentoVinculo,
@@ -299,13 +302,6 @@ function calcularDuracaoMediaManutencoes(
   return arredondar(duracoes.reduce((total, dias) => total + dias, 0) / duracoes.length);
 }
 
-async function obterEstadoAtual(
-  projetoId: string,
-  estoque: EstoqueEquipamento,
-): Promise<Awaited<ReturnType<typeof estadoEquipamentosRepo.calcular>>> {
-  return estadoEquipamentosRepo.calcular(projetoId, estoque.id);
-}
-
 export const estatisticasEquipamentosRepo = {
   async calcular(
     projetoId: string,
@@ -330,10 +326,41 @@ export const estatisticasEquipamentosRepo = {
       throw new Error("As equipes Almoxarifado e Manutenção são necessárias para calcular as estatísticas de equipamentos.");
     }
     const estoquesPorEquipamento = new Map<string, EstoqueEquipamento[]>();
+    const estoquePorId = new Map(estoques.map((estoque) => [estoque.id, estoque]));
     for (const estoque of estoques) {
       const lista = estoquesPorEquipamento.get(estoque.equipamento_id) ?? [];
       lista.push(estoque);
       estoquesPorEquipamento.set(estoque.equipamento_id, lista);
+    }
+
+    const movimentacoesPorEquipamento = new Map<string, MovimentacaoEquipamento[]>();
+    for (const movimento of movimentacoes) {
+      const estoque = estoquePorId.get(movimento.estoque_equipamento_id);
+      if (!estoque) continue;
+      const lista = movimentacoesPorEquipamento.get(estoque.equipamento_id) ?? [];
+      lista.push(movimento);
+      movimentacoesPorEquipamento.set(estoque.equipamento_id, lista);
+    }
+
+    const manutencoesPorEquipamento = new Map<string, typeof manutencoes>();
+    for (const manutencaoItem of manutencoes) {
+      const lista = manutencoesPorEquipamento.get(manutencaoItem.equipamento_id) ?? [];
+      lista.push(manutencaoItem);
+      manutencoesPorEquipamento.set(manutencaoItem.equipamento_id, lista);
+    }
+
+    const contextoEstado = criarContextoCalculoEstado({
+      estoques,
+      equipamentos,
+      equipesProjeto: equipes,
+      movimentacoes,
+    });
+    const estadosPorEstoque = new Map<string, Awaited<ReturnType<typeof estadoEquipamentosRepo.calcular>>>();
+    for (const estoque of estoques) {
+      estadosPorEstoque.set(
+        estoque.id,
+        await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado),
+      );
     }
 
     const linhas: EstatisticaEquipamentoLinha[] = [];
@@ -357,7 +384,7 @@ export const estatisticasEquipamentosRepo = {
       const vinculos = vazioVinculos();
 
       for (const estoque of registros) {
-        const estado = await obterEstadoAtual(projetoId, estoque);
+        const estado = estadosPorEstoque.get(estoque.id)!;
         const qtdAtiva = Math.max(0, estoque.quantidade - (estado.devolvido ?? 0));
         if (estoque.ativo !== false && estado.saldo > 0) quantidadeAtiva += qtdAtiva;
         quantidadeSaldo += Math.max(0, estado.saldo);
@@ -367,7 +394,7 @@ export const estatisticasEquipamentosRepo = {
         foraEmpresa += Math.max(0, estado.empresa);
         if (estado.encerrado) encerrados += 1;
 
-        const movimentosEstoque = movimentacoes.filter((movimento) => movimento.estoque_equipamento_id === estoque.id);
+        const movimentosEstoque = contextoEstado.movimentacoesPorEstoque.get(estoque.id) ?? [];
         const uso = usoPorPeriodo(estoque, movimentosEstoque, periodo, almoxarifado.id, manutencao.id);
         diasComUso += uso.diasComUso;
         diasEmManutencao += uso.diasEmManutencao;
@@ -377,13 +404,16 @@ export const estatisticasEquipamentosRepo = {
       }
 
       const custo = custosPorEquipamento.get(equipamento.id);
-      const equipamentoMovimentacoes = movimentacoes.filter((movimento) => movimento.estoque_equipamento_id && registros.some((estoque) => estoque.id === movimento.estoque_equipamento_id));
+      const equipamentoMovimentacoes = movimentacoesPorEquipamento.get(equipamento.id) ?? [];
       const movimentacoesPeriodo = equipamentoMovimentacoes.filter((movimento) => {
         const data = normalizarDia(movimento.data);
         return data >= periodo.inicio && data <= periodo.fim;
       });
-      const manutencoesEquipamento = manutencoes
-        .filter((item) => item.equipamento_id === equipamento.id)
+      const contagensMovimentacoes = vazioMovimentacoes();
+      for (const movimento of movimentacoesPeriodo) {
+        contagensMovimentacoes[movimento.tipo] += 1;
+      }
+      const manutencoesEquipamento = (manutencoesPorEquipamento.get(equipamento.id) ?? [])
         .filter((item) => manutencaoAtingePeriodo(item, periodo));
 
       const valorAtivo = registros.reduce((total, estoque) => {
@@ -414,15 +444,18 @@ export const estatisticasEquipamentosRepo = {
         dias_em_manutencao: arredondar(diasEmManutencao),
         dias_disponivel: arredondar(diasDisponivel),
         taxa_utilizacao: totalUnitDays > 0 ? arredondar(diasComUso / totalUnitDays) : null,
-        entradas: movimentacoesPeriodo.filter((m) => m.tipo === "ENTRADA").length,
-        saidas: movimentacoesPeriodo.filter((m) => m.tipo === "SAIDA").length,
-        devolucoes: movimentacoesPeriodo.filter((m) => m.tipo === "DEVOLUCAO").length,
-        transferencias: movimentacoesPeriodo.filter((m) => m.tipo === "TRANSFERENCIA").length,
-        sinalizacoes_manutencao: movimentacoesPeriodo.filter((m) => m.tipo === "SINALIZAR_MANUTENCAO").length,
-        envios_manutencao: movimentacoesPeriodo.filter((m) => m.tipo === "ENVIO" || m.tipo === "MANUTENCAO" || m.tipo === "RETIRADA_MANUTENCAO").length,
-        retornos_manutencao: movimentacoesPeriodo.filter((m) => m.tipo === "RETORNO_MANUTENCAO").length,
-        baixas: movimentacoesPeriodo.filter((m) => m.tipo === "BAIXA").length,
-        reentradas: movimentacoesPeriodo.filter((m) => m.tipo === "REENTRADA").length,
+        entradas: contagensMovimentacoes.ENTRADA,
+        saidas: contagensMovimentacoes.SAIDA,
+        devolucoes: contagensMovimentacoes.DEVOLUCAO,
+        transferencias: contagensMovimentacoes.TRANSFERENCIA,
+        sinalizacoes_manutencao: contagensMovimentacoes.SINALIZAR_MANUTENCAO,
+        envios_manutencao:
+          contagensMovimentacoes.ENVIO +
+          contagensMovimentacoes.MANUTENCAO +
+          contagensMovimentacoes.RETIRADA_MANUTENCAO,
+        retornos_manutencao: contagensMovimentacoes.RETORNO_MANUTENCAO,
+        baixas: contagensMovimentacoes.BAIXA,
+        reentradas: contagensMovimentacoes.REENTRADA,
         custo_operacional: custo?.custo_operacional ?? 0,
         custo_manutencao: custo?.custo_manutencao ?? 0,
         custo_recorrente: custo?.custo_recorrente ?? 0,

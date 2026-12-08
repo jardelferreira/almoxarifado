@@ -33,6 +33,35 @@ export type ApropriacaoAtual = Apropriacao & {
   saldo: number;
 };
 
+export type ContextoCalculoEstado = {
+  estoques: Map<string, EstoqueEquipamento>;
+  equipamentos: Map<string, Equipamento>;
+  equipesProjeto: Equipe[];
+  movimentacoesPorEstoque: Map<string, MovimentacaoEquipamento[]>;
+};
+
+export function criarContextoCalculoEstado(dados: {
+  estoques: EstoqueEquipamento[];
+  equipamentos: Equipamento[];
+  equipesProjeto: Equipe[];
+  movimentacoes: MovimentacaoEquipamento[];
+}): ContextoCalculoEstado {
+  const movimentacoesPorEstoque = new Map<string, MovimentacaoEquipamento[]>();
+  for (const estoque of dados.estoques) movimentacoesPorEstoque.set(estoque.id, []);
+  for (const movimentacao of dados.movimentacoes) {
+    const historico = movimentacoesPorEstoque.get(movimentacao.estoque_equipamento_id);
+    if (!historico) continue;
+    historico.push(movimentacao);
+  }
+
+  return {
+    estoques: new Map(dados.estoques.map((item) => [item.id, item])),
+    equipamentos: new Map(dados.equipamentos.map((item) => [item.id, item])),
+    equipesProjeto: dados.equipesProjeto,
+    movimentacoesPorEstoque,
+  };
+}
+
 function normalizarNome(nome: string): string {
   return nome
     .normalize("NFD")
@@ -53,17 +82,26 @@ function ordenarMovimentacoes(
   });
 }
 
+const cacheEquipesPrincipais = new WeakMap<Equipe[], {
+  almoxarifado: Equipe;
+  manutencao: Equipe;
+}>();
+
 async function obterEquipesDoProjeto(
   projetoId: string,
+  equipesPrecarregadas?: Equipe[],
 ): Promise<{
   almoxarifado: Equipe;
   manutencao: Equipe;
 }> {
-  const equipes = await getDB()
+  const equipes = equipesPrecarregadas ?? await getDB()
     .equipes
     .where("projeto_id")
     .equals(projetoId)
     .toArray();
+
+  const cache = cacheEquipesPrincipais.get(equipes);
+  if (cache) return cache;
 
   const almoxarifado = equipes.find(
     (equipe) => normalizarNome(equipe.nome) === "almoxarifado",
@@ -85,10 +123,12 @@ async function obterEquipesDoProjeto(
     );
   }
 
-  return {
+  const resultado = {
     almoxarifado,
     manutencao,
   };
+  cacheEquipesPrincipais.set(equipes, resultado);
+  return resultado;
 }
 
 function adicionar(
@@ -117,15 +157,48 @@ function remover(
 }
 
 export const estadoEquipamentosRepo = {
+  async calcularVarios(
+    projetoId: string,
+    estoqueIds?: string[],
+    dados?: {
+      estoques?: EstoqueEquipamento[];
+      equipamentos?: Equipamento[];
+      equipesProjeto?: Equipe[];
+    },
+  ): Promise<Map<string, EstadoEstoqueEquipamento>> {
+    const db = getDB();
+    const [estoquesProjeto, equipamentos, equipesProjeto, movimentacoes] = await Promise.all([
+      dados?.estoques ?? db.estoque_equipamentos.where("projeto_id").equals(projetoId).toArray(),
+      dados?.equipamentos ?? db.equipamentos.where("projeto_id").equals(projetoId).toArray(),
+      dados?.equipesProjeto ?? db.equipes.where("projeto_id").equals(projetoId).toArray(),
+      db.movimentacoes_equipamentos.where("projeto_id").equals(projetoId).toArray(),
+    ]);
+    const idsDesejados = estoqueIds ? new Set(estoqueIds) : undefined;
+    const estoques = idsDesejados
+      ? estoquesProjeto.filter((estoque) => idsDesejados.has(estoque.id))
+      : estoquesProjeto;
+    const contexto = criarContextoCalculoEstado({
+      estoques,
+      equipamentos,
+      equipesProjeto,
+      movimentacoes,
+    });
+    const estados = new Map<string, EstadoEstoqueEquipamento>();
+    for (const estoque of estoques) {
+      estados.set(estoque.id, await this.calcular(projetoId, estoque.id, contexto));
+    }
+    return estados;
+  },
+
   async calcular(
     projetoId: string,
     estoqueEquipamentoId: string,
+    contexto?: ContextoCalculoEstado,
   ): Promise<EstadoEstoqueEquipamento> {
     const db = getDB();
 
-    const estoque = await db.estoque_equipamentos.get(
-      estoqueEquipamentoId,
-    );
+    const estoque = contexto?.estoques.get(estoqueEquipamentoId) ??
+      await db.estoque_equipamentos.get(estoqueEquipamentoId);
 
     if (!estoque || estoque.projeto_id !== projetoId) {
       throw new Error(
@@ -133,9 +206,8 @@ export const estadoEquipamentosRepo = {
       );
     }
 
-    const equipamento = await db.equipamentos.get(
-      estoque.equipamento_id,
-    );
+    const equipamento = contexto?.equipamentos.get(estoque.equipamento_id) ??
+      await db.equipamentos.get(estoque.equipamento_id);
 
     if (!equipamento || equipamento.projeto_id !== projetoId) {
       throw new Error(
@@ -143,12 +215,13 @@ export const estadoEquipamentosRepo = {
       );
     }
 
-    const equipes = await obterEquipesDoProjeto(projetoId);
+    const equipes = await obterEquipesDoProjeto(projetoId, contexto?.equipesProjeto);
 
-    const movimentacoes = await db.movimentacoes_equipamentos
-      .where("estoque_equipamento_id")
-      .equals(estoqueEquipamentoId)
-      .toArray();
+    const movimentacoes = contexto?.movimentacoesPorEstoque.get(estoqueEquipamentoId) ??
+      await db.movimentacoes_equipamentos
+        .where("estoque_equipamento_id")
+        .equals(estoqueEquipamentoId)
+        .toArray();
 
     const ordenadas = ordenarMovimentacoes(movimentacoes);
 

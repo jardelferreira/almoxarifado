@@ -42,7 +42,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { getDB } from "@/db/db";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
-import { estadoEquipamentosRepo } from "@/services/equipamentos/estado-repo";
+import {
+  criarContextoCalculoEstado,
+  estadoEquipamentosRepo,
+} from "@/services/equipamentos/estado-repo";
 import { movimentacoesEquipamentosRepo } from "@/services/equipamentos/movimentacoes-repo";
 import { tituloMovimento } from "@/services/equipamentos/historico";
 import {
@@ -148,6 +151,14 @@ function PainelApropriacoesPage() {
 
     const equipamentoPorId = new Map(equipamentos.map((item) => [item.id, item]));
     const funcionarioPorId = new Map(funcionarios.map((item) => [item.id, item]));
+    const equipePorId = new Map(equipes.map((item) => [item.id, item]));
+    const empresaPorId = new Map(empresas.map((item) => [item.id, item]));
+    const contextoEstado = criarContextoCalculoEstado({
+      estoques,
+      equipamentos,
+      equipesProjeto: equipes,
+      movimentacoes,
+    });
     const itens: ItemPainel[] = [];
     const disponiveis: Array<ItemPainel & { disponivel: number }> = [];
     const consultas: ConsultaPosse[] = [];
@@ -165,7 +176,7 @@ function PainelApropriacoesPage() {
             try {
               return {
                 estoque,
-                estado: await estadoEquipamentosRepo.calcular(projetoId, estoque.id),
+                estado: await estadoEquipamentosRepo.calcular(projetoId, estoque.id, contextoEstado),
               };
             } catch (error) {
               errosEstado.push({
@@ -213,8 +224,8 @@ function PainelApropriacoesPage() {
         disponivel: estado.disponivel,
         manutencao: estado.manutencao,
         proprietarios,
-        ultimasMovimentacoes: movimentacoes
-          .filter((movimento) => movimento.estoque_equipamento_id === estoque.id)
+        ultimasMovimentacoes: (contextoEstado.movimentacoesPorEstoque.get(estoque.id) ?? [])
+          .slice()
           .sort((a, b) => `${b.data}|${b.criado_em}|${b.id}`.localeCompare(`${a.data}|${a.criado_em}|${a.id}`))
           .slice(0, 5)
           .map((movimento) => ({
@@ -227,14 +238,14 @@ function PainelApropriacoesPage() {
               movimento.tipo_origem === "FUNCIONARIO"
                 ? funcionarioPorId.get(movimento.origem_id)?.nome ?? movimento.origem_id
                 : movimento.tipo_origem === "EQUIPE"
-                  ? equipes.find((item) => item.id === movimento.origem_id)?.nome ?? movimento.origem_id
-                  : empresas.find((item) => item.id === movimento.origem_id)?.nome ?? movimento.origem_id,
+                  ? equipePorId.get(movimento.origem_id)?.nome ?? movimento.origem_id
+                  : empresaPorId.get(movimento.origem_id)?.nome ?? movimento.origem_id,
             destino:
               movimento.tipo_destino === "FUNCIONARIO"
                 ? funcionarioPorId.get(movimento.destino_id)?.nome ?? movimento.destino_id
                 : movimento.tipo_destino === "EQUIPE"
-                  ? equipes.find((item) => item.id === movimento.destino_id)?.nome ?? movimento.destino_id
-                  : empresas.find((item) => item.id === movimento.destino_id)?.nome ?? movimento.destino_id,
+                  ? equipePorId.get(movimento.destino_id)?.nome ?? movimento.destino_id
+                  : empresaPorId.get(movimento.destino_id)?.nome ?? movimento.destino_id,
             referenciaDocumento: movimento.referencia_documento,
             observacoes: movimento.observacoes,
           })),
