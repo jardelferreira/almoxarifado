@@ -39,7 +39,7 @@ import {
 } from "@/components/ui/sheet";
 import { Combobox } from "@/components/common/Combobox";
 import { useLiveQuery } from "dexie-react-hooks";
-import { getDB } from "@/db/db";
+import { getDB, uid } from "@/db/db";
 import { useProjetoAtivoId } from "@/hooks/useAppData";
 import { movimentacoesEquipamentosRepo } from "@/services/equipamentos/movimentacoes-repo";
 import {
@@ -93,6 +93,7 @@ function ApropriacoesPage() {
     const [filtroStatus, setFiltroStatus] = useState<"TODOS" | "LIVRES" | "EM_USO" | "MANUTENCAO">("TODOS");
     const [pagina, setPagina] = useState(0);
     const operacaoRef = useRef(false);
+    const chaveOperacaoApropriacaoRef = useRef<string | null>(null);
     const [selecionado, setSelecionado] = useState<Registro | null>(null);
     const [dialogApropriar, setDialogApropriar] = useState(false);
     const [dialogDevolver, setDialogDevolver] = useState(false);
@@ -270,6 +271,7 @@ function ApropriacoesPage() {
     const abrirApropriacao = (item?: Registro) => {
         const alvo = item ?? selecionado;
         if (!alvo) return;
+        chaveOperacaoApropriacaoRef.current = uid();
         setSelecionado(alvo);
         setFuncionarioId(null);
         setQuantidadeOperacao("1");
@@ -293,6 +295,8 @@ function ApropriacoesPage() {
             return;
         }
 
+        const chaveOperacao = chaveOperacaoApropriacaoRef.current ?? uid();
+        chaveOperacaoApropriacaoRef.current = chaveOperacao;
         operacaoRef.current = true;
         setSalvando(true);
         try {
@@ -309,6 +313,7 @@ function ApropriacoesPage() {
 
             if (!equipamentoQuantitativo && responsavelAtualId === funcionarioId) {
                 toast.info("Este equipamento já está apropriado para este funcionário.");
+                chaveOperacaoApropriacaoRef.current = null;
                 setDialogApropriar(false);
                 return;
             }
@@ -370,6 +375,7 @@ function ApropriacoesPage() {
                     data: new Date().toISOString().slice(0, 10),
                     referencia_documento: null,
                     observacoes: "Troca de responsável pela Central de Apropriações.",
+                    idempotencia_id: `${chaveOperacao}:devolucao`,
                     validacao,
                 });
             }
@@ -386,10 +392,12 @@ function ApropriacoesPage() {
                 data: new Date().toISOString().slice(0, 10),
                 referencia_documento: null,
                 observacoes: "Apropriação realizada pela Central de Apropriações.",
+                idempotencia_id: `${chaveOperacao}:saida`,
                 validacao,
             });
 
             toast.success(`Equipamento apropriado para ${funcionario.nome}.`);
+            chaveOperacaoApropriacaoRef.current = null;
             setDialogApropriar(false);
             setSelecionado(null);
             return true;
@@ -856,14 +864,17 @@ function ApropriacoesPage() {
                             <Combobox
                                 opcoes={funcionariosOpcoes}
                                 value={funcionarioId}
-                                onChange={setFuncionarioId}
+                                onChange={(value) => {
+                                    setFuncionarioId(value);
+                                    chaveOperacaoApropriacaoRef.current = null;
+                                }}
                                 placeholder="Selecionar funcionário…"
                                 vazio="Nenhum funcionário ativo encontrado."
                             />
                         </div>
                         {selecionado?.equipamento.tipo_controle === "QUANTITATIVO" && <div className="space-y-2">
                             <Label htmlFor="quantidade-apropriacao">Quantidade</Label>
-                            <Input id="quantidade-apropriacao" type="number" min={1} step={1} max={selecionado.estado.disponivel} value={quantidadeOperacao} onChange={(event) => setQuantidadeOperacao(event.target.value)} />
+                            <Input id="quantidade-apropriacao" type="number" min={1} step={1} max={selecionado.estado.disponivel} value={quantidadeOperacao} onChange={(event) => { setQuantidadeOperacao(event.target.value); chaveOperacaoApropriacaoRef.current = null; }} />
                             <p className="text-xs text-muted-foreground">Disponível no Almoxarifado: {selecionado.estado.disponivel} unidade(s).</p>
                         </div>}
                         {funcionarioId && (() => {

@@ -301,6 +301,13 @@ export class AlmoxarifadoDB extends Dexie {
       movimentacoes:
         "id, projeto_id, data, tipo, produto_id, funcionario_id, encarregado_id, empresa_id, local_id, equipe_id, documento_id, documento_item_id, [projeto_id+produto_id+equipe_id]",
     });
+
+    // Uma mesma ação lógica não pode gerar duas movimentações de equipamento.
+    // O índice composto ignora registros legados sem chave de idempotência.
+    this.version(28).stores({
+      movimentacoes_equipamentos:
+        "id, projeto_id, estoque_equipamento_id, tipo, data, tipo_origem, origem_id, tipo_destino, destino_id, &[projeto_id+idempotencia_id]",
+    });
   }
 }
 

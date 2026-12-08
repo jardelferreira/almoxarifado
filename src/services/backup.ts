@@ -3,7 +3,7 @@ import { validarIntegridadeManutencoes } from "@/services/equipamentos/manutenca
 
 export const BACKUP_FORMATO = "ALMOXARIFADO_BACKUP";
 export const BACKUP_VERSAO = 10;
-export const BACKUP_DB_VERSAO = 27;
+export const BACKUP_DB_VERSAO = 28;
 
 export const BACKUP_TABELAS = [
   "projetos",

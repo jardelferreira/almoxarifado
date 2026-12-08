@@ -358,10 +358,25 @@ Data da auditoria: 2026-12-07.
   dentro da transação para os tipos operacionais.
 - [ ] Estender trava síncrona a todos os formulários de gravação e às chamadas
   concorrentes iniciadas em abas/dispositivos diferentes.
-- [ ] Criar chave de idempotência para apropriações e saídas de equipamentos.
-- [ ] Detectar movimentação duplicada antes de persistir.
-- [ ] Tratar conflito com mensagem operacional, sem quebrar a tela.
+- [x] Criar chave de idempotência estável por tentativa na Central de
+  Apropriações; troca de responsável usa chaves distintas para devolução e
+  nova saída.
+- [x] Adicionar índice único por projeto/chave na versão 28 do IndexedDB e
+  rechecagem dentro da transação de gravação.
+- [x] Repetição idêntica devolve a movimentação existente; reutilização da
+  chave com conteúdo diferente gera conflito explícito.
 - [ ] Cobrir devolução, manutenção, baixa, transferência e apropriação.
+- [ ] Teste manual em produção: repetir uma apropriação após reenvio/falha e
+  confirmar que histórico e saldo mudam uma única vez.
+
+#### Registro da melhoria — idempotência de apropriações
+
+- [x] A Central de Apropriações mantém a mesma chave durante reenvios e cria
+  uma chave nova quando funcionário ou quantidade mudam.
+- [x] O repositório confere a chave antes e durante a transação; o índice único
+  protege também chamadas simultâneas.
+- [x] `npx tsc --noEmit`, `npm run lint`, `npm run build` e `git diff --check` passaram; lint manteve oito avisos Fast Refresh e o build os avisos conhecidos de `vite-tsconfig-paths` e Wrangler.
+- [ ] Confirmar deploy Cloudflare e concluir teste operacional com o usuário.
 
 ### Fase 5 — telas pesadas e experiência
 

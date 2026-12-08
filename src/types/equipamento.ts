@@ -136,6 +136,8 @@ export type MovimentacaoEquipamentoParte = "EMPRESA" | "EQUIPE" | "FUNCIONARIO";
 export interface MovimentacaoEquipamento {
   id: ID;
   projeto_id: ID;
+  /** Chave opcional para tornar reenvios da mesma operação idempotentes. */
+  idempotencia_id?: ID | undefined;
   estoque_equipamento_id: ID;
   tipo: MovimentacaoEquipamentoTipo;
   quantidade: number;

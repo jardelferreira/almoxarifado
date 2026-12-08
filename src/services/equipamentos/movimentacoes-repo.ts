@@ -34,6 +34,45 @@ function validarQuantidade(quantidade: number): void {
   }
 }
 
+async function buscarPorIdempotencia(
+  projetoId: string,
+  chave: string,
+): Promise<MovimentacaoEquipamento | undefined> {
+  return getDB()
+    .movimentacoes_equipamentos
+    .where("[projeto_id+idempotencia_id]")
+    .equals([projetoId, chave])
+    .first();
+}
+
+function correspondeAReenvio(
+  existente: MovimentacaoEquipamento,
+  dados: MovimentacaoEquipamentoInput,
+): boolean {
+  return existente.idempotencia_id === dados.idempotencia_id &&
+    existente.projeto_id === dados.projeto_id &&
+    existente.estoque_equipamento_id === dados.estoque_equipamento_id &&
+    existente.tipo === dados.tipo &&
+    existente.quantidade === dados.quantidade &&
+    existente.tipo_origem === dados.tipo_origem &&
+    existente.origem_id === dados.origem_id &&
+    existente.tipo_destino === dados.tipo_destino &&
+    existente.destino_id === dados.destino_id &&
+    existente.data === dados.data &&
+    (existente.referencia_documento ?? null) === (dados.referencia_documento ?? null) &&
+    (existente.observacoes ?? null) === (dados.observacoes ?? null);
+}
+
+function normalizarParaComparacao(dados: MovimentacaoEquipamentoInput): MovimentacaoEquipamentoInput {
+  return {
+    ...dados,
+    origem_id: dados.origem_id || "",
+    destino_id: dados.destino_id || "",
+    referencia_documento: dados.referencia_documento ?? null,
+    observacoes: dados.observacoes ?? null,
+  };
+}
+
 function ordenarMovimentacoes(movimentacoes: MovimentacaoEquipamento[]): MovimentacaoEquipamento[] {
   return [...movimentacoes].sort((a, b) =>
     `${a.data}|${a.criado_em}|${a.id}`.localeCompare(`${b.data}|${b.criado_em}|${b.id}`),
@@ -793,6 +832,35 @@ export const movimentacoesEquipamentosRepo = {
   },
 
   async salvar(dados: MovimentacaoEquipamentoInput): Promise<MovimentacaoEquipamento> {
+    const chave = dados.idempotencia_id;
+    if (chave !== undefined && (!chave.trim() || chave.length > 200)) {
+      throw new Error("A chave de idempotência informada é inválida.");
+    }
+    if (!chave) return this.salvarSemIdempotencia(dados);
+
+    const dadosComparacao = normalizarParaComparacao(dados);
+
+    const existente = await buscarPorIdempotencia(dados.projeto_id, chave);
+    if (existente) {
+      if (!correspondeAReenvio(existente, dadosComparacao)) {
+        throw new Error("A chave de idempotência já foi usada por outra movimentação.");
+      }
+      return existente;
+    }
+
+    try {
+      return await this.salvarSemIdempotencia(dados);
+    } catch (error) {
+      // A mesma chave pode ter sido gravada enquanto outra chamada validava
+      // o saldo fora da transação. Se a solicitação for igual, devolvemos o
+      // registro já persistido em vez de aplicar o movimento novamente.
+      const gravada = await buscarPorIdempotencia(dados.projeto_id, chave);
+      if (gravada && correspondeAReenvio(gravada, dadosComparacao)) return gravada;
+      throw error;
+    }
+  },
+
+  async salvarSemIdempotencia(dados: MovimentacaoEquipamentoInput): Promise<MovimentacaoEquipamento> {
     const db = getDB();
 
     validarTipo(dados.tipo);
@@ -956,7 +1024,22 @@ export const movimentacoesEquipamentosRepo = {
     ].includes(movimentacao.tipo);
     if (usaManutencao) tabelasTransacao.push(db.manutencoes_equipamentos);
 
+    let movimentacaoReutilizada: MovimentacaoEquipamento | undefined;
     await db.transaction("rw", tabelasTransacao, async () => {
+        if (movimentacao.idempotencia_id) {
+          const existente = await buscarPorIdempotencia(
+            movimentacao.projeto_id,
+            movimentacao.idempotencia_id,
+          );
+          if (existente) {
+            if (!correspondeAReenvio(existente, movimentacao)) {
+              throw new Error("A chave de idempotência já foi usada por outra movimentação.");
+            }
+            movimentacaoReutilizada = existente;
+            return;
+          }
+        }
+
         /*
          * A validação anterior à transação serve para feedback rápido,
          * mas não é suficiente contra duas ações concorrentes. Esta segunda
@@ -1123,7 +1206,7 @@ export const movimentacoesEquipamentosRepo = {
       },
     );
 
-    return movimentacao;
+    return movimentacaoReutilizada ?? movimentacao;
   },
 
   async excluir(projetoId: string, movimentacaoId: string): Promise<void> {
