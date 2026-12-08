@@ -2,8 +2,8 @@ import { getDB } from "@/db/db";
 import { validarIntegridadeManutencoes } from "@/services/equipamentos/manutencao-integridade";
 
 export const BACKUP_FORMATO = "ALMOXARIFADO_BACKUP";
-export const BACKUP_VERSAO = 9;
-export const BACKUP_DB_VERSAO = 26;
+export const BACKUP_VERSAO = 10;
+export const BACKUP_DB_VERSAO = 27;
 
 export const BACKUP_TABELAS = [
   "projetos",
@@ -216,8 +216,14 @@ function estabilizar(valor: unknown): unknown {
 }
 
 function corpoParaIntegridade(entrada: BackupArquivo): string {
+  // Backups antigos podem não conhecer tabelas adicionadas depois da sua
+  // geração. A lista original de tabelas presentes é preservada pela leitura
+  // do arquivo e precisa compor o mesmo payload que foi assinado na origem.
+  const tabelasPresentes = entrada.tabelas_presentes ?? [...BACKUP_TABELAS];
   const tabelas = Object.fromEntries(
-    BACKUP_TABELAS.map((nome) => [nome, ordenarPorId(entrada.tabelas[nome] ?? [])]),
+    BACKUP_TABELAS
+      .filter((nome) => tabelasPresentes.includes(nome))
+      .map((nome) => [nome, ordenarPorId(entrada.tabelas[nome] ?? [])]),
   );
 
   return JSON.stringify(

@@ -373,6 +373,14 @@ Data da auditoria: 2026-12-07.
 
 ### Fase 6 — exportação, importação e sincronização
 
+- [x] Corrigir compatibilidade de SHA-256 ao adicionar `clientes_face_api`:
+  o cálculo de integridade usa o conjunto de tabelas realmente presente no
+  backup, permitindo validar snapshots antigos sem fabricar uma tabela vazia.
+- [x] Incrementar o formato de backup para v10 e atualizar a versão informada
+  do banco para v27; backups v9 incompletos podem seguir a restauração legada,
+  preservando no destino as tabelas que não existiam no arquivo.
+- [ ] Confirmar com o snapshot remoto relatado que a prévia agora valida o
+  SHA-256 e permite restaurar sem apagar dados da tabela ausente.
 - [ ] Manter exportação e importação fora do caminho inicial.
 - [ ] Exibir progresso e etapa atual em arquivos grandes.
 - [ ] Comparar contagens por módulo antes de gravar uma importação.
