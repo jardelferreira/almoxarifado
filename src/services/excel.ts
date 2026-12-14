@@ -1898,7 +1898,14 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
   );
 
   const funcionarios = comProjeto(
-    dataset.funcionarios.map((linha) => ({ ...linha })),
+    dataset.funcionarios.map((funcionario) => {
+      const linhaOriginal = (dataset.tabelas["funcionarios"] ?? []).find(
+        (linha) => S(linha["id"]) === funcionario.id,
+      );
+      // Mantém campos do registro que não fazem parte do formulário básico
+      // (por exemplo, hash/salt/iterações do PIN) durante a substituição.
+      return { ...(linhaOriginal ?? {}), ...funcionario };
+    }),
     destinoId,
   );
 

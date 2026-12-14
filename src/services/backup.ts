@@ -185,6 +185,137 @@ export interface RestaurarBackupResultado {
   registrosSubstituidos: number;
 }
 
+export interface RecuperacaoPinsPreview {
+  analise: BackupAnalise;
+  pinsNoBackup: number;
+  funcionariosCorrespondentes: number;
+  cpfsDivergentes: number;
+  validacaoAtivadaNoBackup: boolean;
+  metodoValidacaoNoBackup: string | null;
+}
+
+function registroPossuiPinValido(registro: BackupRegistro): boolean {
+  return typeof registro["pin_hash"] === "string" && registro["pin_hash"].length > 0 &&
+    typeof registro["pin_salt"] === "string" && registro["pin_salt"].length > 0 &&
+    Number.isInteger(registro["pin_iteracoes"]) && Number(registro["pin_iteracoes"]) > 0;
+}
+
+function cpfSomenteDigitos(valor: unknown): string {
+  return String(valor ?? "").replace(/\D/g, "");
+}
+
+/** Analisa o backup e calcula correspondências sem expor hashes na tela. */
+export async function analisarRecuperacaoPins(
+  json: string,
+  projetoAtualId: string,
+): Promise<RecuperacaoPinsPreview> {
+  const analise = await analisarBackupDados(json, projetoAtualId);
+  if (!analise.valido || analise.hash_status !== "VALIDO" || !analise.projeto_igual) {
+    throw new Error(analise.erros[0] ?? "A recuperação exige um backup íntegro do projeto ativo.");
+  }
+
+  const backup = normalizarEntrada(JSON.parse(json));
+  const funcionariosBackup = (backup.tabelas.funcionarios ?? [])
+    .map((item) => item as BackupRegistro)
+    .filter((item) => item.projeto_id === projetoAtualId && registroPossuiPinValido(item));
+  const atuais = await getDB().funcionarios.where("projeto_id").equals(projetoAtualId).toArray();
+  const atuaisPorId = new Map(atuais.map((item) => [item.id, item]));
+  let funcionariosCorrespondentes = 0;
+  let cpfsDivergentes = 0;
+
+  for (const item of funcionariosBackup) {
+    const atual = atuaisPorId.get(String(item.id ?? ""));
+    if (!atual) continue;
+    const cpfBackup = cpfSomenteDigitos(item["cpf"]);
+    const cpfAtual = cpfSomenteDigitos(atual.cpf);
+    if (cpfBackup && cpfAtual && cpfBackup !== cpfAtual) {
+      cpfsDivergentes += 1;
+      continue;
+    }
+    funcionariosCorrespondentes += 1;
+  }
+
+  const configuracao = (backup.tabelas.configuracoes ?? [])
+    .map((item) => item as BackupRegistro)
+    .find((item) => item.projeto_id === projetoAtualId);
+  const segurancaBruta = configuracao?.["seguranca"];
+  const seguranca = segurancaBruta && typeof segurancaBruta === "object"
+    ? segurancaBruta as BackupRegistro
+    : {};
+
+  return {
+    analise,
+    pinsNoBackup: funcionariosBackup.length,
+    funcionariosCorrespondentes,
+    cpfsDivergentes,
+    validacaoAtivadaNoBackup: seguranca["exigir_validacao_transacoes_equipamentos"] === true,
+    metodoValidacaoNoBackup: typeof seguranca["metodo_validacao_transacoes_equipamentos"] === "string"
+      ? seguranca["metodo_validacao_transacoes_equipamentos"]
+      : null,
+  };
+}
+
+/** Restaura apenas os verificadores de PIN correspondentes e a política de validação. */
+export async function restaurarPinsDoBackup(
+  json: string,
+  projetoAtualId: string,
+): Promise<{ funcionariosAtualizados: number }> {
+  const preview = await analisarRecuperacaoPins(json, projetoAtualId);
+  if (!preview.validacaoAtivadaNoBackup || preview.metodoValidacaoNoBackup !== "PIN") {
+    throw new Error("O backup não contém a validação de transações por PIN ativada.");
+  }
+  if (preview.funcionariosCorrespondentes === 0) {
+    throw new Error("Nenhum funcionário com PIN pôde ser associado ao projeto atual.");
+  }
+
+  const backup = normalizarEntrada(JSON.parse(json));
+  const pinsBackup = (backup.tabelas.funcionarios ?? [])
+    .map((item) => item as BackupRegistro)
+    .filter((item) => item.projeto_id === projetoAtualId && registroPossuiPinValido(item));
+  const db = getDB();
+  let funcionariosAtualizados = 0;
+
+  await db.transaction("rw", [db.funcionarios, db.configuracoes], async () => {
+    const atuais = await db.funcionarios.where("projeto_id").equals(projetoAtualId).toArray();
+    const atuaisPorId = new Map(atuais.map((item) => [item.id, item]));
+    for (const item of pinsBackup) {
+      const atual = atuaisPorId.get(String(item.id ?? ""));
+      if (!atual) continue;
+      const cpfBackup = cpfSomenteDigitos(item["cpf"]);
+      const cpfAtual = cpfSomenteDigitos(atual.cpf);
+      if (cpfBackup && cpfAtual && cpfBackup !== cpfAtual) continue;
+      await db.funcionarios.update(atual.id, {
+        pin_hash: String(item["pin_hash"]),
+        pin_salt: String(item["pin_salt"]),
+        pin_iteracoes: Number(item["pin_iteracoes"]),
+      });
+      funcionariosAtualizados += 1;
+    }
+
+    const configuracaoBackup = (backup.tabelas.configuracoes ?? [])
+      .map((item) => item as BackupRegistro)
+      .find((item) => item.projeto_id === projetoAtualId);
+    const atual = await db.configuracoes.where("projeto_id").equals(projetoAtualId).first();
+    if (!configuracaoBackup || !atual) {
+      throw new Error("Não foi possível localizar a configuração de segurança do projeto.");
+    }
+    const seguranca = configuracaoBackup["seguranca"] as BackupRegistro;
+    await db.configuracoes.update(atual.id, {
+      seguranca: {
+        ...atual.seguranca,
+        exigir_validacao_transacoes_equipamentos: true,
+        metodo_validacao_transacoes_equipamentos: "PIN",
+        ...(Number.isFinite(Number(seguranca["limiar_reconhecimento_facial"]))
+          ? { limiar_reconhecimento_facial: Number(seguranca["limiar_reconhecimento_facial"]) }
+          : {}),
+      },
+      atualizado_em: new Date().toISOString(),
+    });
+  });
+
+  return { funcionariosAtualizados };
+}
+
 function tabelaExiste(nome: string): boolean {
   return getDB().tables.some((tabela) => tabela.name === nome);
 }

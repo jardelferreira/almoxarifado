@@ -41,7 +41,10 @@ import {
   criarBackupDados,
   gerarBackupDados,
   restaurarBackupDados,
+  analisarRecuperacaoPins,
+  restaurarPinsDoBackup,
   type BackupAnalise,
+  type RecuperacaoPinsPreview,
 } from "@/services/backup";
 import { criptografarSnapshotProjeto, descriptografarSnapshotProjeto, lerEnvelopeSincronizacao } from "@/services/sincronizacao-projeto";
 import { baixarProjetoNuvem, consultarProjetoNuvem, criarProjetoNuvem, enviarProjetoNuvem } from "@/lib/sincronizacao-r2";
@@ -127,9 +130,12 @@ function DadosPage() {
   const online = useOnline();
   const inputXlsx = useRef<HTMLInputElement>(null);
   const inputBackup = useRef<HTMLInputElement>(null);
+  const inputRecuperacaoPins = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<DatasetImportado | null>(null);
   const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null);
   const [backupAceite, setBackupAceite] = useState(false);
+  const [recuperacaoPins, setRecuperacaoPins] = useState<{ fileName: string; json: string; analise: RecuperacaoPinsPreview } | null>(null);
+  const [recuperacaoPinsAceita, setRecuperacaoPinsAceita] = useState(false);
   const [restaurando, setRestaurando] = useState(false);
   const [statusRestauracao, setStatusRestauracao] = useState("Revalidando integridade e relacionamentos…");
   const [processando, setProcessando] = useState(false);
@@ -301,6 +307,36 @@ function DadosPage() {
       setBackupPreview({ fileName: file.name, fileSize: file.size, json, analise });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar o backup.");
+    } finally {
+      setRestaurando(false);
+    }
+  };
+
+  const prepararRecuperacaoPins = async (file: File) => {
+    if (!projetoId) return;
+    try {
+      setRestaurando(true);
+      const json = await file.text();
+      const analise = await analisarRecuperacaoPins(json, projetoId);
+      setRecuperacaoPins({ fileName: file.name, json, analise });
+      setRecuperacaoPinsAceita(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível analisar o backup para recuperar os PINs.");
+    } finally {
+      setRestaurando(false);
+    }
+  };
+
+  const confirmarRecuperacaoPins = async () => {
+    if (!projetoId || !recuperacaoPins || !recuperacaoPinsAceita) return;
+    try {
+      setRestaurando(true);
+      const resultado = await restaurarPinsDoBackup(recuperacaoPins.json, projetoId);
+      setRecuperacaoPins(null);
+      setRecuperacaoPinsAceita(false);
+      toast.success(`${num(resultado.funcionariosAtualizados)} verificadores de PIN restaurados. Validação por PIN ativada.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível restaurar os verificadores de PIN.");
     } finally {
       setRestaurando(false);
     }
@@ -666,7 +702,7 @@ function DadosPage() {
               <div className="rounded-xl bg-primary/10 p-2.5 text-primary"><FileSpreadsheet className="size-5" /></div>
               <div>
                 <h2 className="font-semibold">Exportar projeto para Excel</h2>
-                <p className="mt-1 text-sm leading-5 text-muted-foreground">Relatório humano para conferência, apresentações e análise fora do sistema.</p>
+                <p className="mt-1 text-sm leading-5 text-muted-foreground">Exportação integral das tabelas do projeto, inclusive hashes de PIN e chaves de API.</p>
               </div>
             </div>
           </CardHeader>
@@ -677,9 +713,9 @@ function DadosPage() {
               <div className="rounded-xl border bg-muted/10 p-3"><p className="text-xs text-muted-foreground">Registros</p><p className="mt-1 num text-lg font-bold">{num(totalRegistros)}</p></div>
             </div>
 
-            <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-4 text-sm">
-              <p className="font-semibold">O Excel não é o backup.</p>
-              <p className="mt-1 leading-5 text-muted-foreground">A exportação é orientada à leitura humana. Para restauração integral, use o JSON de backup do projeto.</p>
+            <div className="rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm">
+              <p className="font-semibold">A planilha inclui credenciais técnicas</p>
+              <p className="mt-1 leading-5 text-muted-foreground">Hashes e salts de PIN, além de chaves de API, serão exportados e poderão ser importados. Guarde o arquivo como dado confidencial.</p>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -731,6 +767,49 @@ function DadosPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card className="overflow-hidden border-l-4 border-l-amber-500 shadow-sm">
+        <CardHeader className="border-b bg-amber-500/[0.04] p-5 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-amber-500/10 p-2.5 text-amber-700"><KeyRound className="size-5" /></div>
+            <div>
+              <h2 className="font-semibold">Recuperar PINs e validação por PIN</h2>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">Restaura somente os verificadores dos funcionários correspondentes e a configuração de validação. O restante do projeto não é alterado.</p>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4 p-5 sm:p-6">
+          <p className="text-sm leading-5 text-muted-foreground">Selecione um backup JSON íntegro do mesmo projeto. A associação usa o ID do funcionário e confere o CPF quando disponível; nenhum PIN em texto puro é recuperado ou exibido.</p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button variant="outline" onClick={() => inputRecuperacaoPins.current?.click()} disabled={!projetoId || restaurando || processando}>
+              {restaurando ? <RefreshCw className="size-4 animate-spin" /> : <FileJson className="size-4" />}
+              Selecionar backup JSON
+            </Button>
+          </div>
+          {recuperacaoPins && (
+            <div className="space-y-4 rounded-xl border border-amber-300/60 bg-amber-50/40 p-4 dark:bg-amber-950/15">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <InfoBox label="Arquivo" valor={recuperacaoPins.fileName} detalhe="Assinatura SHA-256 válida" />
+                <InfoBox label="PINs no backup" valor={num(recuperacaoPins.analise.pinsNoBackup)} detalhe="Verificadores completos" />
+                <InfoBox label="Correspondências" valor={num(recuperacaoPins.analise.funcionariosCorrespondentes)} detalhe="Funcionários atuais" />
+                <InfoBox label="CPF divergente" valor={num(recuperacaoPins.analise.cpfsDivergentes)} detalhe="Ignorados por segurança de vínculo" />
+              </div>
+              <p className="text-sm">Validação no backup: <strong>{recuperacaoPins.analise.validacaoAtivadaNoBackup && recuperacaoPins.analise.metodoValidacaoNoBackup === "PIN" ? "ativada por PIN" : "não configurada para PIN"}</strong></p>
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border bg-background p-3 text-sm">
+                <input type="checkbox" checked={recuperacaoPinsAceita} onChange={(event) => setRecuperacaoPinsAceita(event.target.checked)} disabled={restaurando} className="mt-0.5 size-4 accent-primary" />
+                <span>Confirmo a recuperação seletiva dos verificadores listados e a ativação da validação por PIN, sem restaurar os demais dados do projeto.</span>
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button onClick={() => void confirmarRecuperacaoPins()} disabled={!recuperacaoPinsAceita || restaurando || !recuperacaoPins.analise.validacaoAtivadaNoBackup || recuperacaoPins.analise.metodoValidacaoNoBackup !== "PIN" || recuperacaoPins.analise.funcionariosCorrespondentes === 0}>
+                  {restaurando ? <RefreshCw className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                  Restaurar PINs e validação
+                </Button>
+                <Button variant="ghost" onClick={() => { setRecuperacaoPins(null); setRecuperacaoPinsAceita(false); }} disabled={restaurando}>Cancelar</Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card className="overflow-hidden border-primary/25 shadow-sm">
         <CardHeader className="border-b bg-primary/[0.04] p-5 sm:p-6">
@@ -922,6 +1001,17 @@ function DadosPage() {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (file) void prepararBackup(file);
+        }}
+      />
+      <input
+        ref={inputRecuperacaoPins}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void prepararRecuperacaoPins(file);
         }}
       />
 
