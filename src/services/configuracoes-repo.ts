@@ -10,43 +10,58 @@ import type {
 } from "@/types";
 import { criarConfiguracaoPadrao } from "@/types/configuracao";
 
+function obterObjetoConfiguracao<T extends object>(valor: unknown): Partial<T> {
+  let normalizado = valor;
+  if (typeof normalizado === "string") {
+    try {
+      normalizado = JSON.parse(normalizado);
+    } catch {
+      return {};
+    }
+  }
+  return normalizado && typeof normalizado === "object" && !Array.isArray(normalizado)
+    ? normalizado as Partial<T>
+    : {};
+}
+
 const mesclarConfiguracao = (
   existente: Partial<Configuracao>,
   padrao: Configuracao,
-): Configuracao => ({
-  ...padrao,
-  ...existente,
-  modulos: {
-    ...padrao.modulos,
-    ...(existente.modulos ?? {}),
-  } as ConfiguracaoModulos,
-  documentos: {
-    ...padrao.documentos,
-    ...(existente.documentos ?? {}),
-  } as ConfiguracaoDocumentos,
-  estoque: {
-    ...padrao.estoque,
-    ...(existente.estoque ?? {}),
-  } as ConfiguracaoEstoque,
-  inventario: {
-    ...padrao.inventario,
-    ...(existente.inventario ?? {}),
-  } as ConfiguracaoInventario,
-  seguranca: {
-    ...padrao.seguranca,
-    ...(existente.seguranca ?? {}),
-  } as ConfiguracaoSeguranca,
-  face_api: {
-    ...padrao.face_api,
-    ...(existente.face_api ?? {}),
-    clientes: Array.isArray(existente.face_api?.clientes)
-      ? existente.face_api.clientes
-      : padrao.face_api.clientes,
-    subject_ids_autorizados: Array.isArray(existente.face_api?.subject_ids_autorizados)
-      ? existente.face_api.subject_ids_autorizados
-      : padrao.face_api.subject_ids_autorizados,
-  } as ConfiguracaoFaceApi,
-});
+): Configuracao => {
+  const faceApi = obterObjetoConfiguracao<ConfiguracaoFaceApi>(existente.face_api);
+  return {
+    ...padrao,
+    ...existente,
+    modulos: {
+      ...padrao.modulos,
+      ...obterObjetoConfiguracao<ConfiguracaoModulos>(existente.modulos),
+    } as ConfiguracaoModulos,
+    documentos: {
+      ...padrao.documentos,
+      ...obterObjetoConfiguracao<ConfiguracaoDocumentos>(existente.documentos),
+    } as ConfiguracaoDocumentos,
+    estoque: {
+      ...padrao.estoque,
+      ...obterObjetoConfiguracao<ConfiguracaoEstoque>(existente.estoque),
+    } as ConfiguracaoEstoque,
+    inventario: {
+      ...padrao.inventario,
+      ...obterObjetoConfiguracao<ConfiguracaoInventario>(existente.inventario),
+    } as ConfiguracaoInventario,
+    seguranca: {
+      ...padrao.seguranca,
+      ...obterObjetoConfiguracao<ConfiguracaoSeguranca>(existente.seguranca),
+    } as ConfiguracaoSeguranca,
+    face_api: {
+      ...padrao.face_api,
+      ...faceApi,
+      clientes: Array.isArray(faceApi.clientes) ? faceApi.clientes : padrao.face_api.clientes,
+      subject_ids_autorizados: Array.isArray(faceApi.subject_ids_autorizados)
+        ? faceApi.subject_ids_autorizados
+        : padrao.face_api.subject_ids_autorizados,
+    } as ConfiguracaoFaceApi,
+  };
+};
 
 export const configuracoesRepo = {
   async obter(projetoId: string): Promise<Configuracao> {

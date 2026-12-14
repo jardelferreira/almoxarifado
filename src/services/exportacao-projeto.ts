@@ -268,11 +268,41 @@ async function lerTabela(nome: string): Promise<Row[]> {
   const rows = (await getDB().table(nome).toArray()).filter(
     (item): item is Row => Boolean(item && typeof item === "object"),
   );
-  if (nome !== "funcionarios") return rows;
-  return rows.map((row) => {
-    const { pin_hash: _hash, pin_salt: _salt, pin_iteracoes: _iteracoes, ...seguro } = row;
-    return seguro;
-  });
+  if (nome === "funcionarios") {
+    return rows.map((row) => {
+      const { pin_hash: _hash, pin_salt: _salt, pin_iteracoes: _iteracoes, ...seguro } = row;
+      return seguro;
+    });
+  }
+  if (nome === "clientes_face_api") {
+    return rows.map((row) => {
+      const { api_key: _apiKey, ...seguro } = row;
+      return seguro;
+    });
+  }
+  if (nome === "configuracoes") {
+    return rows.map((row) => {
+      let faceApi = row["face_api"];
+      if (typeof faceApi === "string") {
+        try {
+          faceApi = JSON.parse(faceApi);
+        } catch {
+          return row;
+        }
+      }
+      if (!faceApi || typeof faceApi !== "object" || Array.isArray(faceApi)) return row;
+      const dadosFaceApi = faceApi as Record<string, unknown>;
+      const clientes = Array.isArray(dadosFaceApi["clientes"])
+        ? dadosFaceApi["clientes"].map((cliente) => {
+            if (!cliente || typeof cliente !== "object" || Array.isArray(cliente)) return cliente;
+            const { api_key: _apiKey, ...clienteSeguro } = cliente as Record<string, unknown>;
+            return clienteSeguro;
+          })
+        : [];
+      return { ...row, face_api: { ...dadosFaceApi, clientes } };
+    });
+  }
+  return rows;
 }
 
 function labelCampo(campo: string): string {

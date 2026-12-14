@@ -204,6 +204,8 @@ const CAMPOS_JSON = new Set([
   "documentos",
   "estoque",
   "inventario",
+  "seguranca",
+  "face_api",
   "equipamentos",
   "scopes",
   "regras_origem_ids",
@@ -2045,6 +2047,114 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
     db.movimentacoes.where("projeto_id").equals(destinoId).toArray(),
   ]);
 
+  const mesmoProjetoDeOrigem = projetoOrigem.id === destinoId;
+  const credenciaisPorFuncionarioId = new Map(
+    funcionariosAntigos.map((funcionario) => [funcionario.id, funcionario]),
+  );
+  const funcionariosComCredenciais = funcionarios.map((funcionario) => {
+    const existente = mesmoProjetoDeOrigem
+      ? credenciaisPorFuncionarioId.get(funcionario.id)
+      : undefined;
+    if (!existente) return funcionario;
+
+    const cpfImportado = String(funcionario.cpf ?? "").replace(/\D/g, "");
+    const cpfExistente = String(existente.cpf ?? "").replace(/\D/g, "");
+    if (cpfImportado && cpfExistente && cpfImportado !== cpfExistente) return funcionario;
+
+    return {
+      ...funcionario,
+      pin_hash: funcionario.pin_hash ?? existente.pin_hash ?? null,
+      pin_salt: funcionario.pin_salt ?? existente.pin_salt ?? null,
+      pin_iteracoes: funcionario.pin_iteracoes ?? existente.pin_iteracoes ?? null,
+    };
+  });
+
+  const clientesFaceApiAntigosPorId = new Map(
+    clientesFaceApiAntigos.map((cliente) => [cliente.id, cliente]),
+  );
+  const clientesFaceApiComChaves = clientesFaceApi
+    .map((cliente) => {
+      if (!mesmoProjetoDeOrigem) return cliente;
+      const existente = clientesFaceApiAntigosPorId.get(String(cliente["id"] ?? ""));
+      if (!existente || existente.client_id !== cliente["client_id"]) return cliente;
+      return { ...cliente, api_key: cliente["api_key"] || existente.api_key };
+    })
+    .filter((cliente) => typeof cliente["api_key"] === "string" && cliente["api_key"].length > 0);
+
+  const configuracoesAntigasPorId = new Map(
+    configuracoesAntigas.map((configuracao) => [configuracao.id, configuracao]),
+  );
+  const configuracoesComFaceApi = configuracoes.map((configuracao) => {
+    if (!mesmoProjetoDeOrigem) {
+      const faceApi = configuracao["face_api"];
+      if (!faceApi || typeof faceApi !== "object" || Array.isArray(faceApi)) return configuracao;
+      const dadosFaceApi = faceApi as Record<string, unknown>;
+      const clientes = (Array.isArray(dadosFaceApi["clientes"]) ? dadosFaceApi["clientes"] : [])
+        .filter((cliente) => !!cliente && typeof cliente === "object" &&
+          typeof (cliente as Record<string, unknown>)["api_key"] === "string" &&
+          String((cliente as Record<string, unknown>)["api_key"]).length > 0);
+      const clientIdAtivo = clientes.some(
+        (cliente) => (cliente as Record<string, unknown>)["client_id"] === dadosFaceApi["client_id_ativo"],
+      ) ? dadosFaceApi["client_id_ativo"] : "";
+      return {
+        ...configuracao,
+        face_api: { ...dadosFaceApi, clientes, client_id_ativo: clientIdAtivo },
+      };
+    }
+    const existente = configuracoesAntigasPorId.get(String(configuracao["id"] ?? ""));
+    if (!existente) return configuracao;
+
+    const faceApiNova = configuracao["face_api"];
+    const faceApiAnterior = existente.face_api;
+    if (
+      !faceApiNova || typeof faceApiNova !== "object" || Array.isArray(faceApiNova) ||
+      !faceApiAnterior || typeof faceApiAnterior !== "object" || Array.isArray(faceApiAnterior)
+    ) {
+      return { ...configuracao, face_api: faceApiAnterior };
+    }
+
+    const nova = faceApiNova as Record<string, unknown>;
+    const anterior = faceApiAnterior as Record<string, unknown>;
+    const chavesPorClientId = new Map(
+      (Array.isArray(anterior["clientes"]) ? anterior["clientes"] : [])
+        .filter((cliente): cliente is Record<string, unknown> => !!cliente && typeof cliente === "object")
+        .map((cliente) => [String(cliente["client_id"] ?? ""), cliente["api_key"]]),
+    );
+    const clientesComChaves = (Array.isArray(nova["clientes"]) ? nova["clientes"] : []).map((cliente) => {
+      if (!cliente || typeof cliente !== "object" || Array.isArray(cliente)) return cliente;
+      const item = cliente as Record<string, unknown>;
+      return {
+        ...item,
+        api_key: item["api_key"] || chavesPorClientId.get(String(item["client_id"] ?? "")) || "",
+      };
+    });
+    const clientes: unknown[] = mesmoProjetoDeOrigem
+      ? clientesComChaves.length
+        ? clientesComChaves
+        : Array.isArray(anterior["clientes"])
+          ? anterior["clientes"]
+          : []
+      : clientesComChaves.filter(
+          (cliente) => !!cliente && typeof cliente === "object" &&
+            typeof (cliente as Record<string, unknown>)["api_key"] === "string" &&
+            String((cliente as Record<string, unknown>)["api_key"]).length > 0,
+        );
+
+    return {
+      ...configuracao,
+      face_api: {
+        ...nova,
+        client_id_ativo: clientes.some(
+          (cliente) => !!cliente && typeof cliente === "object" &&
+            (cliente as Record<string, unknown>)["client_id"] === nova["client_id_ativo"],
+        ) ? nova["client_id_ativo"] : anterior["client_id_ativo"] || "",
+        clientes,
+        subject_ids_autorizados:
+          nova["subject_ids_autorizados"] ?? anterior["subject_ids_autorizados"] ?? [],
+      },
+    };
+  });
+
   const equipesAntigasIds = idsDosRegistros(equipesAntigas);
   const equipesNovasIds = idsDosRegistros(equipes);
 
@@ -2190,8 +2300,8 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       await db.empresas.bulkPut(empresas);
     }
 
-    if (funcionarios.length > 0) {
-      await db.funcionarios.bulkPut(funcionarios);
+    if (funcionariosComCredenciais.length > 0) {
+      await db.funcionarios.bulkPut(funcionariosComCredenciais);
     }
 
     if (locais.length > 0) {
@@ -2241,8 +2351,8 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       await bulkPutTabela("movimentacoes_equipamentos", movimentacoesEquipamentos);
     }
 
-    if (configuracoes.length > 0) {
-      await bulkPutTabela("configuracoes", configuracoes);
+    if (configuracoesComFaceApi.length > 0) {
+      await bulkPutTabela("configuracoes", configuracoesComFaceApi);
     }
 
     if (documentos.length > 0) {
@@ -2301,8 +2411,8 @@ export async function salvarDataset(dataset: DatasetImportado, projetoId?: strin
       await bulkPutTabela("biometrias_faciais", biometriasFaciais);
     }
 
-    if (clientesFaceApi.length > 0) {
-      await bulkPutTabela("clientes_face_api", clientesFaceApi);
+    if (clientesFaceApiComChaves.length > 0) {
+      await bulkPutTabela("clientes_face_api", clientesFaceApiComChaves);
     }
 
     // Verificação pós-gravação ainda dentro da transação. Qualquer divergência
