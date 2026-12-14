@@ -31,10 +31,11 @@ import {
   OptionIcon,
   QrCode,
   SlidersHorizontal,
+  Search,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState, useEffect } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useState, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useOnline, useProjetoAtivoId } from "@/hooks/useAppData";
 import { inicializarProjeto } from "@/services/projeto-inicializacao";
 import { configuracoesRepo } from "@/services/configuracoes-repo";
@@ -72,9 +73,17 @@ type NavGroup = {
 
 const navGroups: NavGroup[] = [
   {
-    label: "Painéis",
+    label: "Visão geral",
     icon: LayoutDashboard,
-    descricao: "Atendimento operacional e consultas rápidas",
+    descricao: "Resumo do projeto e acesso inicial",
+    items: [
+      { to: "/app", label: "Dashboard principal", icon: LayoutDashboard, exact: true, subgrupo: "Visão geral" },
+    ],
+  },
+  {
+    label: "Atendimento",
+    icon: UserCheck,
+    descricao: "Painéis operacionais e consultas públicas",
     items: [
       {
         to: "/app/painel-apropriacoes",
@@ -109,27 +118,6 @@ const navGroups: NavGroup[] = [
     ],
   },
   {
-    label: "Materiais",
-    icon: Boxes,
-    modulo: "materiais",
-    descricao: "Operação do estoque e materiais",
-    items: [
-      { to: "/app/produto", label: "Perfil do produto", icon: PackageSearch, search: { produto: undefined }, subgrupo: "Consulta" },
-      { to: "/app/lancar", label: "Lançar", icon: ArrowLeftRight, subgrupo: "Operação" },
-      { to: "/app/estoque", label: "Estoque", icon: Warehouse, subgrupo: "Operação" },
-      { to: "/app/movimentacoes", label: "Movimentações", icon: FileClock, subgrupo: "Operação" },
-      {
-        to: "/app/inventario",
-        label: "Inventário",
-        icon: ClipboardList,
-        subgrupo: "Operação",
-        visivel: (configuracao) => configuracao?.inventario.habilitado !== false,
-      },
-      { to: "/app/vigia", label: "Vigia operacional", icon: ShieldAlert, subgrupo: "Monitoramento" },
-      { to: "/app/estatisticas", label: "Estatísticas de materiais", icon: ChartColumn, subgrupo: "Análise" },
-    ],
-  },
-  {
     label: "Equipamentos",
     icon: Wrench,
     modulo: "equipamentos",
@@ -150,18 +138,37 @@ const navGroups: NavGroup[] = [
     ],
   },
 
-  // {
-  //   label: "Inteligência",
-  //   icon: ShieldAlert,
-  //   descricao: "Acompanhamento e análise transversal",
-  //   items: [
-  //     { to: "/app/vigia", label: "Vigia operacional", icon: ShieldAlert, subgrupo: "Monitoramento" },
-  //     { to: "/app/estatisticas", label: "Estatísticas de materiais", icon: ChartColumn, subgrupo: "Análise" },
-  //   ],
-  // },
+  {
+    label: "Materiais",
+    icon: Boxes,
+    modulo: "materiais",
+    descricao: "Estoque, lançamentos e movimentações",
+    items: [
+      { to: "/app/produto", label: "Perfil do produto", icon: PackageSearch, search: { produto: undefined }, subgrupo: "Consulta" },
+      { to: "/app/lancar", label: "Lançar", icon: ArrowLeftRight, subgrupo: "Operação" },
+      { to: "/app/estoque", label: "Estoque", icon: Warehouse, subgrupo: "Operação" },
+      { to: "/app/movimentacoes", label: "Movimentações", icon: FileClock, subgrupo: "Operação" },
+    ],
+  },
+  {
+    label: "Inventário e inteligência",
+    icon: ShieldAlert,
+    descricao: "Conferência, monitoramento e indicadores",
+    items: [
+      {
+        to: "/app/inventario",
+        label: "Inventário de materiais",
+        icon: ClipboardList,
+        subgrupo: "Conferência",
+        visivel: (configuracao) => configuracao?.inventario.habilitado !== false,
+      },
+      { to: "/app/vigia", label: "Vigia operacional", icon: ShieldAlert, subgrupo: "Monitoramento" },
+      { to: "/app/estatisticas", label: "Estatísticas de materiais", icon: ChartColumn, subgrupo: "Indicadores" },
+    ],
+  },
   {
     label: "Adendos",
-    descricao: "Acesso a ferramentas externas do app",
+    descricao: "Ferramentas complementares",
     icon: OptionIcon,
     items: [
       { to: "/app/cronologia", label: "Regua cronologica", icon: Calendar, abrirNovaAba: true }
@@ -171,158 +178,205 @@ const navGroups: NavGroup[] = [
 
 function Navigation({
   groups,
-  expanded,
+  selectedGroup,
   configuracao,
   onNavigate,
+  onClose,
 }: {
   groups: NavGroup[];
-  expanded: boolean;
+  selectedGroup: NavGroup;
   configuracao?: Configuracao | undefined;
   onNavigate?: (() => void) | undefined;
+  onClose?: (() => void) | undefined;
 }) {
-  const dashboardItem: NavItem = {
-    to: "/app",
-    label: "Dashboard",
-    icon: LayoutDashboard,
-    exact: true,
-  };
-
-  const itemVisivel = (item: NavItem, modulo?: keyof Configuracao["modulos"]) =>
-    (!modulo || !configuracao || configuracao.modulos[modulo] !== false) &&
-    (!item.visivel || item.visivel(configuracao));
+  const [filtro, setFiltro] = useState("");
+  const inputFiltro = useRef<HTMLInputElement>(null);
+  useEffect(() => setFiltro(""), [selectedGroup.label]);
+  useEffect(() => {
+    const buscarAtalho = (event: KeyboardEvent) => {
+      const alvo = event.target;
+      const digitando = alvo instanceof HTMLElement && (alvo.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(alvo.tagName));
+      if (event.key === "/" && !digitando && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        inputFiltro.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", buscarAtalho);
+    return () => window.removeEventListener("keydown", buscarAtalho);
+  }, []);
+  const termo = filtro.trim().toLocaleLowerCase("pt-BR");
+  const moduloAtivo = !selectedGroup.modulo || !configuracao || configuracao.modulos[selectedGroup.modulo] !== false;
+  const itens = selectedGroup.items.filter((item) =>
+    (!item.visivel || item.visivel(configuracao)) &&
+    (!termo || `${item.label} ${item.subgrupo ?? ""}`.toLocaleLowerCase("pt-BR").includes(termo)),
+  );
+  const gruposInativos = groups.filter((group) =>
+    group.modulo && configuracao?.modulos[group.modulo] === false &&
+    (!termo || group.label.toLocaleLowerCase("pt-BR").includes(termo)),
+  );
 
   const renderItem = (item: NavItem) => {
-    const classes = [
-      "group relative flex min-h-9 items-center rounded-lg text-sm font-medium",
-      "text-sidebar-foreground/78 transition-colors duration-150",
-      "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-      "outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar",
-      expanded ? "gap-3 px-3" : "justify-center px-2",
-    ].join(" ");
-
-    const activeClasses = [
-      "group relative flex min-h-9 items-center rounded-lg text-sm font-semibold",
-      "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm",
-      "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary",
-      "outline-none focus-visible:ring-2 focus-visible:ring-sidebar-primary focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar",
-      expanded ? "gap-3 px-3" : "justify-center px-2",
-    ].join(" ");
-
-    const content = (
-      <>
-        <item.icon
-          className="size-[17px] shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-          aria-hidden="true"
-        />
-        {expanded && <span className="truncate">{item.label}</span>}
-      </>
-    );
-
+    const classes = "group relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+    const activeClasses = "group relative flex min-h-10 items-center gap-3 rounded-lg bg-sidebar-accent px-3 text-sm font-semibold text-sidebar-accent-foreground shadow-sm before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+    const content = <><item.icon className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{item.label}</span></>;
     const props = {
       activeOptions: { exact: item.exact ?? false },
       onClick: onNavigate,
-      title: !expanded ? item.label : undefined,
-      "aria-label": !expanded ? item.label : undefined,
       className: classes,
       activeProps: { className: activeClasses },
-      ...(item.abrirNovaAba
-        ? {
-          target: "_blank",
-          rel: "noopener noreferrer",
-        }
-        : {}),
+      ...(item.abrirNovaAba ? { target: "_blank", rel: "noopener noreferrer" } : {}),
     } as const;
-
-    if (item.search) {
-      return (
-        <Link key={item.to} to="/app/produto" search={item.search} {...props}>
-          {content}
-        </Link>
-      );
-    }
-
-    return (
-      <Link key={item.to} to={item.to} {...props}>
-        {content}
-      </Link>
-    );
+    return item.search
+      ? <Link key={item.to} to="/app/produto" search={item.search} {...props}>{content}</Link>
+      : <Link key={item.to} to={item.to} {...props}>{content}</Link>;
   };
 
   return (
-    <nav aria-label="Navegação principal" className="sidebar-scrollbar flex-1 overflow-y-auto px-2.5 py-3">
-      <div className="space-y-1">
-        <div className="mb-3 border-b border-sidebar-border pb-3">
-          {renderItem(dashboardItem)}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-sidebar text-sidebar-foreground">
+      <header className="border-b border-sidebar-border px-4 py-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate font-display text-lg font-bold uppercase tracking-wide text-sidebar-primary">Almoxarifado</p>
+            <p className="mt-0.5 truncate text-xs text-sidebar-foreground/60">{selectedGroup.label}</p>
+          </div>
+          {onClose && <Button variant="ghost" size="icon" className="-mr-2 -mt-1 size-8 md:hidden" onClick={onClose} aria-label="Fechar menu"><X className="size-4" /></Button>}
         </div>
+      </header>
 
+      <label className="mx-3 my-3 flex h-10 items-center gap-2 rounded-lg border border-sidebar-border bg-sidebar-accent/40 px-3 text-sidebar-foreground/60 focus-within:border-sidebar-primary/60 focus-within:ring-1 focus-within:ring-sidebar-primary/30">
+        <Search className="size-4 shrink-0" aria-hidden="true" />
+        <input
+          ref={inputFiltro}
+          value={filtro}
+          onChange={(event) => setFiltro(event.target.value)}
+          placeholder="Filtrar menu..."
+          aria-label="Filtrar itens do menu"
+          className="min-w-0 flex-1 bg-transparent text-sm text-sidebar-foreground outline-none placeholder:text-sidebar-foreground/45"
+        />
+        <kbd className="rounded bg-sidebar px-1.5 py-0.5 text-[10px] text-sidebar-foreground/50">/</kbd>
+      </label>
+
+      <nav aria-label={`Menu ${selectedGroup.label}`} className="sidebar-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+        {moduloAtivo ? (
+          <>
+            <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-sidebar-foreground/50">{selectedGroup.label}</p>
+            <div className="space-y-1">
+              {itens.map((item, index) => {
+                const previous = itens[index - 1];
+                const showSubgroup = item.subgrupo && item.subgrupo !== previous?.subgrupo;
+                return <div key={item.to}>{showSubgroup && <p className="px-2 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/40">{item.subgrupo}</p>}{renderItem(item)}</div>;
+              })}
+              {itens.length === 0 && <p className="px-2 py-4 text-sm text-sidebar-foreground/55">Nenhum item encontrado.</p>}
+            </div>
+          </>
+        ) : (
+          <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-[0.14em] text-sidebar-foreground/50">Módulo inativo</p>
+        )}
+
+        {gruposInativos.length > 0 && (
+          <section className="mt-6 border-t border-sidebar-border pt-4" aria-label="Módulos disponíveis para ativar">
+            <div className="mb-2 flex items-center justify-between px-2">
+              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-sidebar-foreground/50">Disponíveis para ativar</p>
+              <span className="rounded-full bg-sidebar-accent px-1.5 py-0.5 text-[10px] text-sidebar-foreground/60">{gruposInativos.length}</span>
+            </div>
+            <div className="space-y-1">
+              {gruposInativos.map((group) => {
+                const Icon = group.icon;
+                return (
+                  <Link key={group.label} to="/app/configuracoes" onClick={onNavigate} className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-sidebar-border/70 px-3 text-sm text-sidebar-foreground/70 transition-colors hover:border-sidebar-primary/50 hover:bg-sidebar-accent">
+                    <span className="flex min-w-0 items-center gap-2.5"><Icon className="size-4 shrink-0" /><span className="truncate">{group.label}</span></span>
+                    <span className="shrink-0 text-xs font-semibold text-sidebar-primary">Ativar</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </nav>
+
+      {selectedGroup.descricao && <p className="border-t border-sidebar-border px-4 py-3 text-[11px] leading-4 text-sidebar-foreground/45">{selectedGroup.descricao}</p>}
+    </div>
+  );
+}
+
+function SidebarRail({
+  groups,
+  selectedGroup,
+  onSelect,
+  onNavigate,
+  onSwitchProject,
+  onTogglePanel,
+  panelOpen,
+  online,
+  configuracao,
+}: {
+  groups: NavGroup[];
+  selectedGroup: NavGroup;
+  onSelect: (group: NavGroup) => void;
+  onNavigate?: (() => void) | undefined;
+  onSwitchProject: () => void;
+  onTogglePanel?: (() => void) | undefined;
+  panelOpen?: boolean;
+  online: boolean;
+  configuracao?: Configuracao | undefined;
+}) {
+  const inicio = groups.find((group) => group.label === "Visão geral") ?? groups[0];
+  return (
+    <div className="flex h-full w-14 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar py-2 md:w-16 md:py-3">
+      <Link
+        to="/app"
+        onClick={() => { if (inicio) onSelect(inicio); onNavigate?.(); }}
+        aria-label="Ir para o Dashboard"
+        title="Dashboard"
+        className="mb-3 flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent text-sidebar-primary transition-colors hover:bg-sidebar-accent/80"
+      >
+        <Warehouse className="size-[19px]" aria-hidden="true" />
+      </Link>
+
+      <nav aria-label="Áreas do aplicativo" className="sidebar-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5">
         {groups.map((group) => {
-          const moduloAtivo = !group.modulo || !configuracao || configuracao.modulos[group.modulo] !== false;
-          const items = group.items.filter((item) => itemVisivel(item, group.modulo));
-          const GroupIcon = group.icon;
-
+          const Icon = group.icon;
+          const ativo = selectedGroup.label === group.label;
+          const inativo = !!group.modulo && configuracao?.modulos[group.modulo] === false;
           return (
-            <section key={group.label} aria-label={group.label} className="py-1">
-              <div
-                className={[
-                  "flex min-h-9 items-center rounded-lg",
-                  expanded ? "gap-2.5 px-2.5" : "justify-center px-1",
-                  moduloAtivo ? "text-sidebar-foreground" : "text-sidebar-foreground/40",
-                ].join(" ")}
-                title={!expanded && !moduloAtivo ? `${group.label}: módulo desativado` : undefined}
-              >
-                <GroupIcon
-                  className={[
-                    "size-[16px] shrink-0",
-                    moduloAtivo ? "text-sidebar-primary" : "text-sidebar-foreground/40",
-                  ].join(" ")}
-                  aria-hidden="true"
-                />
-                {expanded && (
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.14em]">{group.label}</span>
-                    {group.descricao ? (
-                      <p className="truncate text-[9px] text-sidebar-foreground/40">{group.descricao}</p>
-                    ) : null}
-                  </div>
-                )}
-              </div>
-
-              {moduloAtivo && items.length > 0 ? (
-                <div className={expanded ? "mt-0.5 ml-2 border-l border-sidebar-border/80 pl-1.5" : "mt-0.5"}>
-                  <div className="space-y-0.5">
-                    {items.map((item, index) => {
-                      const previous = items[index - 1];
-                      const showSubgroup = expanded && item.subgrupo && item.subgrupo !== previous?.subgrupo;
-                      return (
-                        <div key={item.to}>
-                          {showSubgroup ? (
-                            <div className="px-3 pb-1 pt-2 text-[9px] font-semibold uppercase tracking-[0.12em] text-sidebar-foreground/35">
-                              {item.subgrupo}
-                            </div>
-                          ) : null}
-                          {renderItem(item)}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-
-              {!moduloAtivo && group.modulo && expanded ? (
-                <Link
-                  to="/app/configuracoes"
-                  onClick={onNavigate}
-                  className="mx-2 mb-2 mt-1 flex min-h-8 items-center justify-center gap-2 rounded-lg border border-dashed border-sidebar-border px-2.5 text-[11px] font-medium text-sidebar-foreground/60 transition-colors hover:border-sidebar-primary/40 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                >
-                  <Settings2 className="size-3.5" />
-                  Ativar em Configurações
-                </Link>
-              ) : null}
-            </section>
+            <button
+              key={group.label}
+              type="button"
+              onClick={() => onSelect(group)}
+              aria-label={`Abrir área ${group.label}`}
+              aria-pressed={ativo}
+              title={group.label}
+              className={[
+                "relative flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                ativo ? "bg-sidebar-accent text-sidebar-primary" : "text-sidebar-foreground/65 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                ativo ? "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary" : "",
+              ].join(" ")}
+            >
+              <Icon className="size-[18px]" aria-hidden="true" />
+              {inativo && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-sidebar-foreground/35" aria-hidden="true" />}
+            </button>
           );
         })}
+      </nav>
+
+      <div className="mt-2 flex w-full shrink-0 flex-col items-center gap-1 border-t border-sidebar-border pt-2">
+        <span className="mb-1 flex size-9 items-center justify-center" title={online ? "Conectado" : "Modo offline"} role="status" aria-label={online ? "Conectado" : "Modo offline"}>
+          {online ? <span className="relative flex size-3 items-center justify-center"><span className="absolute size-3 animate-ping rounded-full bg-success/30" /><span className="relative size-2 rounded-full bg-success" /></span> : <WifiOff className="size-4 text-sidebar-primary" />}
+        </span>
+        <Link to="/app/dados" onClick={onNavigate} title="Dados e backup" aria-label="Dados e backup" className="flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
+          <Database className="size-4" aria-hidden="true" />
+        </Link>
+        <Link to="/app/configuracoes" onClick={onNavigate} title="Configurações" aria-label="Configurações" className="flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
+          <Settings className="size-4" aria-hidden="true" />
+        </Link>
+        <button type="button" onClick={() => { onNavigate?.(); onSwitchProject(); }} title="Trocar projeto" aria-label="Trocar projeto" className="flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
+          <LogOut className="size-4" aria-hidden="true" />
+        </button>
+        {onTogglePanel && <button type="button" onClick={onTogglePanel} title={panelOpen ? "Recolher lista de opções" : "Expandir lista de opções"} aria-label={panelOpen ? "Recolher lista de opções" : "Expandir lista de opções"} className="mt-1 flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
+          {panelOpen ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
+        </button>}
       </div>
-    </nav>
+    </div>
   );
 }
 
@@ -330,14 +384,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const online = useOnline();
   const [projetoId, setProjetoAtivo] = useProjetoAtivoId();
   const navigate = useNavigate();
-  const SIDEBAR_STORAGE_KEY = "almoxarifado.sidebar.aberta";
-  const [sidebarAberta, setSidebarAberta] = useState(() => {
-    if (typeof window === "undefined") return false;
-
-    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  const location = useLocation();
+  const SIDEBAR_STORAGE_KEY = "almoxarifado.sidebar.painel-aberto";
+  const [painelAberto, setPainelAberto] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "false";
   });
   const [mobileMenuAberto, setMobileMenuAberto] = useState(false);
   const [agora, setAgora] = useState<Date | null>(null);
+
+  const grupoDaRota = navGroups.find((group) => group.items.some((item) =>
+    location.pathname === item.to || (item.to !== "/app" && location.pathname.startsWith(`${item.to}/`)),
+  )) ?? navGroups[0]!;
+  const [grupoAtivo, setGrupoAtivo] = useState<NavGroup>(grupoDaRota);
 
   const projeto = useLiveQuery(
     () => (projetoId ? getDB().projetos.get(projetoId) : undefined),
@@ -349,9 +408,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     [projetoId],
   );
 
-  // O menu espelha a estrutura de negócio: cada módulo mantém seus links subordinados.
-  const gruposVisiveis = navGroups;
-
   useEffect(() => {
     if (!projetoId) return;
 
@@ -359,11 +415,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [projetoId]);
 
   useEffect(() => {
-    window.localStorage.setItem(
-      SIDEBAR_STORAGE_KEY,
-      String(sidebarAberta),
-    );
-  }, [sidebarAberta]);
+    window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(painelAberto));
+  }, [painelAberto]);
+
+  useEffect(() => {
+    setGrupoAtivo(grupoDaRota);
+  }, [grupoDaRota]);
 
   useEffect(() => {
     const atualizarRelogio = () => setAgora(new Date());
@@ -384,217 +441,54 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Navegação desktop: recolhível para preservar a área útil. */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-30 hidden flex-col bg-sidebar text-sidebar-foreground shadow-sm transition-[width] duration-200 ease-out md:flex ${sidebarAberta ? "w-60" : "w-16"
-          }`}
-      >
-        <div
-          className={`flex min-h-20 items-center border-b border-sidebar-border ${sidebarAberta ? "justify-between px-4" : "justify-center px-2"
-            }`}
-        >
-          {sidebarAberta ? (
-            <div className="min-w-0">
-              <p className="truncate font-display text-2xl font-bold uppercase tracking-wide text-sidebar-primary">
-                Almoxarifado
-              </p>
-              <p className="mt-0.5 text-xs text-sidebar-foreground/70">
-                Gestão local-first
-              </p>
-            </div>
-          ) : (
-            <div
-              className="flex size-9 items-center justify-center rounded-md bg-sidebar-accent text-sidebar-primary"
-              title="Almoxarifado"
-            >
-              <Boxes className="size-5" />
-            </div>
-          )}
-
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            onClick={() => setSidebarAberta((aberta) => !aberta)}
-            aria-label={sidebarAberta ? "Recolher menu" : "Expandir menu"}
-            title={sidebarAberta ? "Recolher menu" : "Expandir menu"}
-          >
-            {sidebarAberta ? (
-              <ChevronLeft className="size-4 transition-transform duration-200" />
-            ) : (
-              <ChevronRight className="size-4 transition-transform duration-200" />
-            )}
-          </Button>
-        </div>
-
-        <Navigation
-          groups={gruposVisiveis}
-          expanded={sidebarAberta}
-          configuracao={configuracao}
-        />
-
-        <div className="border-t border-sidebar-border bg-sidebar/80 p-2.5">
-          <div
-            className={[
-              "mb-2 flex items-center rounded-xl bg-sidebar-accent/70",
-              sidebarAberta ? "gap-2.5 px-3 py-2" : "justify-center p-2",
-            ].join(" ")}
-            role="status"
-            aria-live="polite"
-            title={statusDescricao}
-          >
-            {online ? (
-              <span className="relative flex size-3.5 shrink-0 items-center justify-center">
-                <span className="absolute size-2 animate-ping rounded-full bg-success/60" />
-                <span className="relative size-1.5 rounded-full bg-success" />
-              </span>
-            ) : (
-              <WifiOff className="size-3.5 shrink-0 text-sidebar-primary" />
-            )}
-            {sidebarAberta && (
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-sidebar-foreground">{statusLabel}</p>
-                <p className="truncate text-[11px] text-sidebar-foreground/55">{statusDescricao}</p>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <Link
-              to="/app/dados"
-              title={!sidebarAberta ? "Dados e backup" : undefined}
-              aria-label={!sidebarAberta ? "Dados e backup" : undefined}
-              className={[
-                "flex min-h-10 items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                sidebarAberta ? "gap-3 px-3" : "justify-center px-2",
-              ].join(" ")}
-            >
-              <Database className="size-[18px] shrink-0" aria-hidden="true" />
-              {sidebarAberta && <span>Dados e backup</span>}
-            </Link>
-            <Link
-              to="/app/configuracoes"
-              title={!sidebarAberta ? "Configurações" : undefined}
-              aria-label={!sidebarAberta ? "Configurações" : undefined}
-              className={[
-                "flex min-h-10 items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                sidebarAberta ? "gap-3 px-3" : "justify-center px-2",
-              ].join(" ")}
-            >
-              <Settings className="size-[18px] shrink-0" aria-hidden="true" />
-              {sidebarAberta && <span>Configurações</span>}
-            </Link>
-            <button
-              type="button"
-              onClick={trocarProjeto}
-              title={!sidebarAberta ? "Trocar projeto" : undefined}
-              aria-label={!sidebarAberta ? "Trocar projeto" : undefined}
-              className={[
-                "flex min-h-10 w-full items-center rounded-md text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                sidebarAberta ? "gap-3 px-3" : "justify-center px-2",
-              ].join(" ")}
-            >
-              <LogOut className="size-[18px] shrink-0" aria-hidden="true" />
-              {sidebarAberta && <span>Trocar projeto</span>}
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Menu mobile: substitui a navegação horizontal e mantém a área de conteúdo livre. */}
+      {/* Navegação fixa por área no desktop; no celular funciona como gaveta compacta. */}
       {mobileMenuAberto && (
         <div
-          className="fixed inset-0 z-40 bg-black/40 md:hidden"
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px] md:hidden"
           onClick={() => setMobileMenuAberto(false)}
           aria-hidden="true"
         />
       )}
-
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-sidebar text-sidebar-foreground shadow-xl transition-transform duration-200 md:hidden ${mobileMenuAberto ? "translate-x-0" : "-translate-x-full"
-          }`}
-      >
-        <div className="flex min-h-20 items-center justify-between border-b border-sidebar-border px-4">
-          <div>
-            <p className="font-display text-2xl font-bold uppercase tracking-wide text-sidebar-primary">
-              Almoxarifado
-            </p>
-            <p className="mt-0.5 text-xs text-sidebar-foreground/70">
-              Gestão local-first
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            onClick={() => setMobileMenuAberto(false)}
-            aria-label="Fechar menu"
-            title="Fechar menu"
-          >
-            <X className="size-5" />
-          </Button>
-        </div>
-
-        <Navigation
-          groups={gruposVisiveis}
-          expanded
+      <aside className="fixed inset-y-0 left-0 z-30 hidden flex-row border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-sm md:flex">
+        <SidebarRail
+          groups={navGroups}
+          selectedGroup={grupoAtivo}
+          onSelect={setGrupoAtivo}
+          onSwitchProject={trocarProjeto}
+          onTogglePanel={() => setPainelAberto((aberto) => !aberto)}
+          panelOpen={painelAberto}
+          online={online}
           configuracao={configuracao}
-          onNavigate={() => setMobileMenuAberto(false)}
         />
-
-        <div className="border-t border-sidebar-border bg-sidebar/80 p-3">
-          <div
-            className="mb-2 flex items-center gap-2.5 rounded-xl bg-sidebar-accent/70 px-3 py-2"
-            role="status"
-            aria-live="polite"
-          >
-            {online ? (
-              <span className="relative flex size-3.5 shrink-0 items-center justify-center">
-                <span className="absolute size-2 animate-ping rounded-full bg-success/60" />
-                <span className="relative size-1.5 rounded-full bg-success" />
-              </span>
-            ) : (
-              <WifiOff className="size-3.5 shrink-0 text-sidebar-primary" />
-            )}
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-sidebar-foreground">{statusLabel}</p>
-              <p className="truncate text-[11px] text-sidebar-foreground/55">{statusDescricao}</p>
-            </div>
+        {painelAberto && (
+          <div className="flex h-full w-64 shrink-0 border-r border-sidebar-border">
+            <Navigation groups={navGroups} selectedGroup={grupoAtivo} configuracao={configuracao} />
           </div>
-
-          <div className="space-y-1">
-            <Link
-              to="/app/dados"
-              onClick={() => setMobileMenuAberto(false)}
-              className="flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <Database className="size-[18px] shrink-0" aria-hidden="true" />
-              <span>Dados e backup</span>
-            </Link>
-            <Link
-              to="/app/configuracoes"
-              onClick={() => setMobileMenuAberto(false)}
-              className="flex min-h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <Settings className="size-[18px] shrink-0" aria-hidden="true" />
-              <span>Configurações</span>
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuAberto(false);
-                trocarProjeto();
-              }}
-              className="flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <LogOut className="size-[18px] shrink-0" aria-hidden="true" />
-              <span>Trocar projeto</span>
-            </button>
-          </div>
-        </div>
+        )}
       </aside>
 
-      <div className={sidebarAberta ? "md:pl-60" : "md:pl-16"}>
+      {mobileMenuAberto && (
+        <aside className="fixed inset-y-0 left-0 z-50 flex w-[min(92vw,23rem)] max-w-[23rem] flex-row overflow-hidden bg-sidebar text-sidebar-foreground shadow-2xl md:hidden">
+          <SidebarRail
+            groups={navGroups}
+            selectedGroup={grupoAtivo}
+            onSelect={setGrupoAtivo}
+            onNavigate={() => setMobileMenuAberto(false)}
+            onSwitchProject={trocarProjeto}
+            online={online}
+            configuracao={configuracao}
+          />
+          <Navigation
+            groups={navGroups}
+            selectedGroup={grupoAtivo}
+            configuracao={configuracao}
+            onNavigate={() => setMobileMenuAberto(false)}
+            onClose={() => setMobileMenuAberto(false)}
+          />
+        </aside>
+      )}
+
+      <div className={painelAberto ? "md:pl-80" : "md:pl-16"}>
         <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-border bg-card/95 px-3 py-2.5 backdrop-blur sm:px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <Button
