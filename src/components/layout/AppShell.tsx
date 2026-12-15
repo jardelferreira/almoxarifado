@@ -303,6 +303,7 @@ function SidebarRail({
   groups,
   selectedGroup,
   onSelect,
+  onHoverSelect,
   onNavigate,
   onSwitchProject,
   onTogglePanel,
@@ -313,6 +314,7 @@ function SidebarRail({
   groups: NavGroup[];
   selectedGroup: NavGroup;
   onSelect: (group: NavGroup) => void;
+  onHoverSelect?: ((group: NavGroup) => void) | undefined;
   onNavigate?: (() => void) | undefined;
   onSwitchProject: () => void;
   onTogglePanel?: (() => void) | undefined;
@@ -323,25 +325,41 @@ function SidebarRail({
   const inicio = groups.find((group) => group.label === "Visão geral") ?? groups[0];
   return (
     <div className="flex h-full w-14 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar py-2 md:w-16 md:py-3">
-      <Link
-        to="/app"
-        onClick={() => { if (inicio) onSelect(inicio); onNavigate?.(); }}
-        aria-label="Ir para o Dashboard"
-        title="Dashboard"
-        className="mb-3 flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent text-sidebar-primary transition-colors hover:bg-sidebar-accent/80"
-      >
-        <Warehouse className="size-[19px]" aria-hidden="true" />
-      </Link>
+      {onTogglePanel ? (
+        <button
+          type="button"
+          onClick={onTogglePanel}
+          aria-pressed={panelOpen}
+          data-menu-toggle
+          aria-label={panelOpen ? "Recolher menu fixo" : "Fixar menu aberto"}
+          title={panelOpen ? "Recolher menu fixo" : "Fixar menu aberto"}
+          className="mb-3 flex size-10 shrink-0 items-center justify-center rounded-xl border border-sidebar-primary/40 bg-sidebar-accent text-sidebar-primary transition-colors hover:border-sidebar-primary hover:bg-sidebar-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          {panelOpen ? <ChevronLeft className="size-5" /> : <ChevronRight className="size-5" />}
+        </button>
+      ) : (
+        <Link to="/app" onClick={() => { if (inicio) onSelect(inicio); onNavigate?.(); }} aria-label="Ir para o Dashboard" title="Dashboard" className="mb-3 flex size-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent text-sidebar-primary">
+          <Warehouse className="size-[19px]" aria-hidden="true" />
+        </Link>
+      )}
 
       <nav aria-label="Áreas do aplicativo" className="sidebar-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5">
         {groups.map((group) => {
           const Icon = group.icon;
           const ativo = selectedGroup.label === group.label;
           const inativo = !!group.modulo && configuracao?.modulos[group.modulo] === false;
+          if (group === inicio) {
+            return (
+              <Link key={group.label} to="/app" onPointerEnter={(event) => { if (event.pointerType === "mouse") onHoverSelect?.(group); }} onClick={() => { onSelect(group); onNavigate?.(); }} title="Dashboard" aria-label="Dashboard" className={`relative flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring ${ativo ? "bg-sidebar-accent text-sidebar-primary before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-sidebar-primary" : "text-sidebar-foreground/65 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground"}`}>
+                <Icon className="size-[18px]" aria-hidden="true" />
+              </Link>
+            );
+          }
           return (
             <button
               key={group.label}
               type="button"
+              onPointerEnter={(event) => { if (event.pointerType === "mouse") onHoverSelect?.(group); }}
               onClick={() => onSelect(group)}
               aria-label={`Abrir área ${group.label}`}
               aria-pressed={ativo}
@@ -359,7 +377,7 @@ function SidebarRail({
         })}
       </nav>
 
-      <div className="mt-2 flex w-full shrink-0 flex-col items-center gap-1 border-t border-sidebar-border pt-2">
+      <div role="group" aria-label="Ações do projeto" className="mx-1.5 mt-2 flex shrink-0 flex-col items-center gap-1 rounded-xl border border-sidebar-border bg-sidebar-accent/30 px-1 py-1.5">
         <span className="mb-1 flex size-9 items-center justify-center" title={online ? "Conectado" : "Modo offline"} role="status" aria-label={online ? "Conectado" : "Modo offline"}>
           {online ? <span className="relative flex size-3 items-center justify-center"><span className="absolute size-3 animate-ping rounded-full bg-success/30" /><span className="relative size-2 rounded-full bg-success" /></span> : <WifiOff className="size-4 text-sidebar-primary" />}
         </span>
@@ -372,9 +390,6 @@ function SidebarRail({
         <button type="button" onClick={() => { onNavigate?.(); onSwitchProject(); }} title="Trocar projeto" aria-label="Trocar projeto" className="flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
           <LogOut className="size-4" aria-hidden="true" />
         </button>
-        {onTogglePanel && <button type="button" onClick={onTogglePanel} title={panelOpen ? "Recolher lista de opções" : "Expandir lista de opções"} aria-label={panelOpen ? "Recolher lista de opções" : "Expandir lista de opções"} className="mt-1 flex size-9 items-center justify-center rounded-lg text-sidebar-foreground/65 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground">
-          {panelOpen ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
-        </button>}
       </div>
     </div>
   );
@@ -390,6 +405,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (typeof window === "undefined") return true;
     return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "false";
   });
+  const [painelTemporario, setPainelTemporario] = useState(false);
+  const hoverBloqueado = useRef(false);
+  const painelVisivel = painelAberto || painelTemporario;
   const [mobileMenuAberto, setMobileMenuAberto] = useState(false);
   const [agora, setAgora] = useState<Date | null>(null);
 
@@ -434,6 +452,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     void navigate({ to: "/" });
   };
 
+  const alternarMenuFixo = () => {
+    if (painelAberto) {
+      hoverBloqueado.current = true;
+      setPainelTemporario(false);
+      setPainelAberto(false);
+    } else {
+      setPainelTemporario(false);
+      setPainelAberto(true);
+    }
+  };
+
   const statusLabel = online ? "Online" : "Modo offline";
   const statusDescricao = online
     ? "Dados salvos neste dispositivo"
@@ -449,19 +478,45 @@ export function AppShell({ children }: { children: ReactNode }) {
           aria-hidden="true"
         />
       )}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden flex-row border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-sm md:flex">
+      <aside
+        className="fixed inset-y-0 left-0 z-30 hidden flex-row border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-sm md:flex"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse" && !painelAberto && !hoverBloqueado.current) setPainelTemporario(true);
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== "mouse") return;
+          hoverBloqueado.current = false;
+          setPainelTemporario(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !painelAberto && painelTemporario) {
+            setPainelTemporario(false);
+            hoverBloqueado.current = true;
+            event.currentTarget.querySelector<HTMLButtonElement>("[data-menu-toggle]")?.focus();
+          }
+        }}
+      >
         <SidebarRail
           groups={navGroups}
           selectedGroup={grupoAtivo}
-          onSelect={setGrupoAtivo}
+          onSelect={(grupo) => {
+            setGrupoAtivo(grupo);
+            if (!painelAberto && !hoverBloqueado.current) setPainelTemporario(true);
+          }}
+          onHoverSelect={(grupo) => {
+            if (!painelAberto && !hoverBloqueado.current) {
+              setGrupoAtivo(grupo);
+              setPainelTemporario(true);
+            }
+          }}
           onSwitchProject={trocarProjeto}
-          onTogglePanel={() => setPainelAberto((aberto) => !aberto)}
+          onTogglePanel={alternarMenuFixo}
           panelOpen={painelAberto}
           online={online}
           configuracao={configuracao}
         />
-        {painelAberto && (
-          <div className="flex h-full w-64 shrink-0 border-r border-sidebar-border">
+        {painelVisivel && (
+          <div className={`flex h-full w-64 shrink-0 border-r border-sidebar-border bg-sidebar ${painelAberto ? "" : "absolute inset-y-0 left-16 shadow-xl"}`}>
             <Navigation groups={navGroups} selectedGroup={grupoAtivo} configuracao={configuracao} />
           </div>
         )}
