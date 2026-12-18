@@ -131,9 +131,12 @@ function PainelApropriacoesPage() {
   const [salvando, setSalvando] = useState(false);
   const salvamentoEmAndamentoRef = useRef(false);
   const [buscaEquipamento, setBuscaEquipamento] = useState("");
+  const [buscaFicha, setBuscaFicha] = useState("");
   const [modo, setModo] = useState<ModoPainel>("ATENDIMENTO");
   const [dialogValidacao, setDialogValidacao] = useState(false);
-  const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(null);
+  const [movimentoPendente, setMovimentoPendente] = useState<RascunhoMovimentacaoValidavel | null>(
+    null,
+  );
   const [requisitosValidacao, setRequisitosValidacao] = useState<RequisitoValidacaoTransacao[]>([]);
   const [movimentacoesSelecionadas, setMovimentacoesSelecionadas] = useState<ConsultaPosse | null>(null);
 
@@ -314,6 +317,29 @@ function PainelApropriacoesPage() {
       return termos.every((termo) => texto.includes(termo));
     });
   }, [dados, buscaEquipamento]);
+
+  const itensFiltrados = useMemo(() => {
+    if (!dados || !buscaFicha.trim()) return dados?.itens ?? [];
+    const termos = normalizarBusca(buscaFicha).split(" ").filter(Boolean);
+    return dados.itens.filter((item) => {
+      const origem = origemEquipamento(item.estoque, dados.equipes, dados.empresas);
+      const texto = normalizarBusca(
+        [
+          item.equipamento.nome,
+          item.equipamento.marca,
+          item.equipamento.modelo,
+          item.identificacao,
+          item.estoque.patrimonio,
+          item.estoque.serial,
+          origem.equipe,
+          origem.empresa,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      return termos.every((termo) => texto.includes(termo));
+    });
+  }, [dados, buscaFicha]);
 
   const abrirApropriacao = () => {
     setAcao("APROPRIAR");
@@ -1005,14 +1031,39 @@ function PainelApropriacoesPage() {
                   </Button>
                 </div>
               </CardHeader>
-              <CardContent className="p-0">
+              <CardContent className="space-y-3 p-0">
+                {dados.itens.length > 0 && (
+                  <div className="border-b bg-muted/10 p-4">
+                    <div className="relative">
+                      <Search
+                        className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <Input
+                        value={buscaFicha}
+                        onChange={(event) => setBuscaFicha(event.target.value)}
+                        className="h-11 pl-9 text-base"
+                        placeholder="Filtrar por equipamento, marca, modelo ou identificação"
+                        aria-label="Filtrar ficha de equipamentos"
+                      />
+                    </div>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Exibindo {itensFiltrados.length} de {dados.itens.length} equipamento(s)
+                      {buscaFicha.trim() ? " conforme o filtro atual" : " vinculados"}.
+                    </p>
+                  </div>
+                )}
                 {dados.itens.length === 0 ? (
                   <div className="p-8 text-center text-sm text-muted-foreground">
                     Nenhum equipamento apropriado para este funcionário.
                   </div>
+                ) : itensFiltrados.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-muted-foreground">
+                    Nenhum equipamento corresponde ao filtro informado.
+                  </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px] text-base">
+                  <div className="md:overflow-x-auto">
+                    <table className="hidden w-full min-w-[720px] text-base md:table">
                       <thead className="bg-muted/30 text-left text-sm uppercase tracking-wide text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2">Equipamento</th>
@@ -1023,7 +1074,7 @@ function PainelApropriacoesPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {dados.itens.map((item) => (
+                        {itensFiltrados.map((item) => (
                           <tr key={item.estoque.id} className="hover:bg-muted/20">
                             <td className="px-3 py-2">
                               <p className="font-semibold">{item.equipamento.nome}</p>
@@ -1126,6 +1177,112 @@ function PainelApropriacoesPage() {
                         ))}
                       </tbody>
                     </table>
+                    <div className="space-y-3 p-3 md:hidden">
+                      {itensFiltrados.map((item) => {
+                        const origem = origemEquipamento(
+                          item.estoque,
+                          dados.equipes,
+                          dados.empresas,
+                        );
+                        return (
+                          <article
+                            key={item.estoque.id}
+                            className="rounded-xl border bg-card p-4 shadow-sm"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <h3 className="break-words text-base font-semibold">
+                                  {item.equipamento.nome}
+                                </h3>
+                                <p className="mt-1 break-words text-sm text-muted-foreground">
+                                  {referenciasEquipamento(item)}
+                                </p>
+                              </div>
+                              <Badge className="shrink-0">Qtd. {num(item.quantidade)}</Badge>
+                            </div>
+                            <dl className="mt-4 grid gap-3 text-sm">
+                              <div>
+                                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Identificação
+                                </dt>
+                                <dd className="mt-1 break-words font-medium">
+                                  {referenciasFisicas(item.estoque, item.identificacao)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Origem do equipamento
+                                </dt>
+                                <dd className="mt-1 break-words">
+                                  <span className="font-medium">{origem.equipe}</span>
+                                  <span className="text-muted-foreground"> · {origem.empresa}</span>
+                                </dd>
+                              </div>
+                            </dl>
+                            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => abrirDevolucao(item)}
+                              >
+                                <UserRoundMinus className="mr-1.5 size-4" />
+                                Desapropriar
+                              </Button>
+                              <DropdownMenu
+                                open={menuOpcoesAberto === item.estoque.id}
+                                onOpenChange={(open) =>
+                                  setMenuOpcoesAberto(open ? item.estoque.id : null)
+                                }
+                              >
+                                <DropdownMenuTrigger asChild>
+                                  <Button type="button" variant="outline" className="w-full gap-1">
+                                    Mais ações
+                                    <ChevronDown className="size-4" aria-hidden="true" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-64">
+                                  <DropdownMenuItem
+                                    onSelect={() => abrirAcaoAdicional(item, "TRANSFERIR")}
+                                  >
+                                    <ArrowRightLeft className="size-4" />
+                                    Transferir para funcionário
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem
+                                    onSelect={() =>
+                                      abrirAcaoAdicional(item, "SINALIZAR_MANUTENCAO")
+                                    }
+                                  >
+                                    <Wrench className="size-4" />
+                                    Sinalizar para manutenção
+                                  </DropdownMenuItem>
+                                  <DropdownMenuSeparator />
+                                  {item.estoque.vinculo === "PROPRIO" ? (
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      onSelect={() => abrirAcaoAdicional(item, "BAIXA")}
+                                    >
+                                      <Ban className="size-4" />
+                                      Baixa definitiva
+                                    </DropdownMenuItem>
+                                  ) : (
+                                    <DropdownMenuItem
+                                      className="text-rose-700 focus:text-rose-700"
+                                      onSelect={() =>
+                                        abrirAcaoAdicional(item, "DEVOLVER_FORNECEDOR")
+                                      }
+                                    >
+                                      <PackageX className="size-4" />
+                                      Devolver ao fornecedor
+                                    </DropdownMenuItem>
+                                  )}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -1233,7 +1390,7 @@ function PainelApropriacoesPage() {
       </Dialog>
 
       <Dialog open={dialogAcao} onOpenChange={(open) => !salvando && setDialogAcao(open)}>
-        <DialogContent className="w-[calc(100vw-1rem)] max-w-3xl sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
+        <DialogContent className="max-h-[90vh] w-[calc(100vw-1rem)] overflow-y-auto sm:max-w-4xl lg:max-w-5xl xl:max-w-6xl">
           <DialogHeader>
             <DialogTitle>{descricaoAcao(acao)}</DialogTitle>
           </DialogHeader>
